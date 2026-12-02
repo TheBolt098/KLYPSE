@@ -1,5 +1,6 @@
 "use client"
 
+import { projectHref, editorHref } from "@/lib/studio-routes"
 import { ArrowUpRight, Check, ChevronRight, Clapperboard, HardDrive, Radio, Scissors, Search, Send, Sparkles, Upload } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
@@ -15,7 +16,7 @@ const actions = [
 ]
 
 function ProjectCards({ projects }: { projects: Project[] }) {
-  return <div className="pj-cards">{projects.map((project) => <Link className="pj-project-card" key={project.id} href={`/projects/${project.id}`}><Thumb src={project.thumbnail} label={project.duration ? time(project.duration) : undefined} /><strong>{project.title}</strong><small>{project.status} · {project.source === "sample" ? "Sample footage" : project.source === "upload" ? "Local video" : "Video link"}</small></Link>)}</div>
+  return <div className="pj-cards">{projects.map((project) => <Link className="pj-project-card" key={project.id} href={projectHref(project.id)}><Thumb src={project.thumbnail} label={project.duration ? time(project.duration) : undefined} /><strong>{project.title}</strong><small>{project.status} · {project.source === "sample" ? "Sample footage" : project.source === "upload" ? "Local video" : "Video link"}</small></Link>)}</div>
 }
 
 export function Dashboard() {
@@ -43,7 +44,7 @@ export function Dashboard() {
         <Image src="/media/hero.webp" alt="" fill unoptimized loading="eager" sizes="(max-width: 820px) 100vw, 60vw" />
         <span className="pj-corners" aria-hidden="true" />
         <span className="pj-hero-label"><Clapperboard size={14} /> SAMPLE FOOTAGE</span>
-        <div className="pj-hero-copy"><h2 id="pj-feature-title">Find the moment.</h2><p>Follow a sample cut from raw footage to a clip you can make your own.</p><Link className="pj-btn" href={sample ? `/projects/${sample.id}` : "/projects/new?sample=1"}>{sample ? "Explore sample project" : "Try sample footage"} <ArrowUpRight size={15} /></Link></div>
+        <div className="pj-hero-copy"><h2 id="pj-feature-title">Find the moment.</h2><p>Follow a sample cut from raw footage to a clip you can make your own.</p><Link className="pj-btn" href={sample ? projectHref(sample.id) : "/projects/new/?sample=1"}>{sample ? "Explore sample project" : "Try sample footage"} <ArrowUpRight size={15} /></Link></div>
       </section>
       <div className="pj-side">
         <section className="pj-panel pj-pad"><header className="pj-panel-head"><h2>Quick actions</h2><Sparkles size={17} /></header>{actions.map(({ title, href, icon: Icon }) => <Link className="pj-shortcut" href={href} key={href}><span><Icon size={15} /></span>{title}<ChevronRight size={14} /></Link>)}</section>
@@ -58,7 +59,7 @@ export function Dashboard() {
         <div><Send size={16} /><span><strong>{latestPost ? `Demo ${latestPost.platform} · ${latestPost.status}` : "No publishing activity"}</strong><small><Link className="pj-quiet" href="/publishing">{latestPost?.title || "Open local schedule"}</Link></small></span></div>
       </div></Section>
     </div>
-    <Section title="Recent clips" href="/clips" label="Browse clips">{localClips.length ? <div className="pj-cards">{localClips.slice(0,3).map((clip) => <Link className="pj-panel pj-mini" key={clip.id} href={`/editor/${clip.id}`}><Thumb src={clip.thumbnail} /><span><strong>{clip.title}</strong><small>{time(clip.end - clip.start)} · {clip.category}</small></span></Link>)}</div> : <Empty title="No clips yet" text="Run the demo analysis to see example clip candidates." />}</Section>
+    <Section title="Recent clips" href="/clips" label="Browse clips">{localClips.length ? <div className="pj-cards">{localClips.slice(0,3).map((clip) => <Link className="pj-panel pj-mini" key={clip.id} href={editorHref(clip.id)}><Thumb src={clip.thumbnail} /><span><strong>{clip.title}</strong><small>{time(clip.end - clip.start)} · {clip.category}</small></span></Link>)}</div> : <Empty title="No clips yet" text="Run the demo analysis to see example clip candidates." />}</Section>
   </div>
 }
 

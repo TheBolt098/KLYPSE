@@ -1,5 +1,6 @@
 "use client";
 
+import { editorHref } from "@/lib/studio-routes"
 import { Activity, Clapperboard, Crosshair, Link2, Play, Radio, Scissors, Settings2, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -174,7 +175,7 @@ export function Live() {
         <aside className={`${common.panel} ${styles.queue}`}>
           <h2 className={styles.panelTitle}><Clapperboard size={16} /> Clip queue <span className={common.tag}>{queue.length}</span></h2>
           <div className={styles.activityBody}>{queue.length ? <ul className={styles.rows}>{queue.map((clip) => <li key={clip.id}>
-            <Link href={`/editor/${clip.id}`}>{clip.title}</Link>
+            <Link href={editorHref(clip.id)}>{clip.title}</Link>
             <button type="button" className={common.icon} aria-label={`Remove ${clip.title} from queue`} onClick={() => useStudio.getState().toggleExport(clip.id)}><X size={14} /></button>
           </li>)}</ul> : <p className={common.muted}>Captured samples appear here and in the export queue.</p>}</div>
         </aside>

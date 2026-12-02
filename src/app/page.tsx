@@ -1,3 +1,4 @@
+import { editorHref } from "@/lib/studio-routes"
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -111,7 +112,7 @@ export default function Home() {
                 </div>
                 <div className={styles.featureHeading}><Captions size={22} aria-hidden="true" /><h3>Tools for the finer cuts</h3></div>
                 <p>Trim precisely, reframe across four ratios, and see caption typography and safe zones directly in the preview.</p>
-                <Link className={styles.textLink} href="/editor/sample-clip">Explore the editor <ArrowUpRight size={15} aria-hidden="true" /></Link>
+                <Link className={styles.textLink} href={editorHref("sample-clip")}>Explore the editor <ArrowUpRight size={15} aria-hidden="true" /></Link>
               </article>
               <article className={styles.feature}>
                 <div className={styles.featureVisual}>

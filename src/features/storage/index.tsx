@@ -1,5 +1,6 @@
 "use client";
 
+import { projectHref } from "@/lib/studio-routes"
 import { Database, Film, HardDrive, Link2, Search, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -127,7 +128,7 @@ export function Storage() {
             <div className={styles.source}>
               <span className={styles.sourceIcon}><Icon size={16} aria-hidden="true" /></span>
               <div>
-                <Link className={styles.sourceLink} href={`/projects/${project.id}`}><strong>{project.title}</strong></Link>
+                <Link className={styles.sourceLink} href={projectHref(project.id)}><strong>{project.title}</strong></Link>
                 <small>{singular} · {project.status}</small>
               </div>
             </div>

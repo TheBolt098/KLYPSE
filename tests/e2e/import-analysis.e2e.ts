@@ -13,12 +13,16 @@ test("a local video previews, enters analysis, and yields demo clip candidates",
   await expect(video).toHaveAttribute("src", /^blob:/)
 
   await page.getByRole("button", { name: "Start demo analysis" }).click()
-  await expect(page).toHaveURL(/\/projects\/[^/?]+/)
+  await expect(page).toHaveURL(/\/projects\/view\/\?id=[^&]+$/)
+  await page.reload()
+  await expect(page.getByRole("heading", { level: 1, name: "sample" })).toBeVisible()
+  const restoredSource = page.locator("video").first()
+  await expect(restoredSource).toHaveAttribute("src", /^blob:/)
   const candidates = page.getByRole("link", { name: /view clip candidates/i })
   await expect(candidates).toBeVisible({ timeout: 20_000 })
   await candidates.click()
 
-  await expect(page).toHaveURL(/\/clips(?:\?|$)/)
+  await expect(page).toHaveURL(/\/clips\/\?project=[^&]+$/)
   await expect(page.getByLabel("Search clips")).toBeVisible()
 })
 

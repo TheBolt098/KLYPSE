@@ -1,4 +1,5 @@
 "use client";
+import { editorHref } from "@/lib/studio-routes"
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Captions, Crop, ScanLine, Scissors, Upload } from "lucide-react";
@@ -10,7 +11,7 @@ import styles from "./marketing.module.css";
 const stages = [
   { value: "import", label: "Bring your footage", summary: "Drop in a video or start from a source link. Preview local files in the browser.", action: "Import a video", href: "/projects/new", icon: Upload },
   { value: "discover", label: "Find the moments", summary: "See how simulated analysis surfaces, scores, and organizes example clip candidates.", action: "Explore clip discovery", href: "/clips", icon: ScanLine },
-  { value: "edit", label: "Shape the cut", summary: "Set your in and out points, reframe the shot, and make the captions your own.", action: "Open the example editor", href: "/editor/sample-clip", icon: Scissors },
+  { value: "edit", label: "Shape the cut", summary: "Set your in and out points, reframe the shot, and make the captions your own.", action: "Open the example editor", href: editorHref("sample-clip"), icon: Scissors },
 ] as const;
 
 const clips = [

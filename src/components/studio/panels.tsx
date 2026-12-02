@@ -1,5 +1,6 @@
 "use client"
 
+import { projectHref, editorHref } from "@/lib/studio-routes"
 import Link from "next/link"
 import { ArrowRight, Search, X } from "lucide-react"
 import { useState, type ReactNode, type RefObject } from "react"
@@ -39,8 +40,8 @@ export function SearchPanel({ panel }: { panel: PanelRef }) {
   const ids = new Set(scoped.map(({ id }) => id))
   const found = [
     ...routes.filter(({ label }) => label.toLowerCase().includes(term)).slice(0, 6),
-    ...(term ? scoped.filter(({ title }) => title.toLowerCase().includes(term)).map(({ title, id }) => ({ label: title, href: `/projects/${id}` })) : []),
-    ...(term ? clips.filter(({ projectId, title }) => ids.has(projectId) && title.toLowerCase().includes(term)).map(({ title, id }) => ({ label: title, href: `/editor/${id}` })) : []),
+    ...(term ? scoped.filter(({ title }) => title.toLowerCase().includes(term)).map(({ title, id }) => ({ label: title, href: projectHref(id) })) : []),
+    ...(term ? clips.filter(({ projectId, title }) => ids.has(projectId) && title.toLowerCase().includes(term)).map(({ title, id }) => ({ label: title, href: editorHref(id) })) : []),
   ].slice(0, 12)
 
   return <Panel label="Search studio" panel={panel}>

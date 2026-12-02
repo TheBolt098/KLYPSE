@@ -1,4 +1,5 @@
 "use client"
+import { projectHref, editorHref } from "@/lib/studio-routes"
 import { ArrowUpRight, Check, ListPlus, Pencil, Play, Scissors, Search, Sparkles, Trash2, X } from "lucide-react"
 import Link from "next/link"
 import { useRef, useState, type FormEvent } from "react"
@@ -59,7 +60,7 @@ export function Clips({ projectId }: { projectId?: string }) {
   }
 
   return <div className="pj-screen">
-    <Heading title="Clip discovery" description={project ? `Candidates for ${project.title}. Scores, hooks and transcripts use demo data.` : "Review your candidates. Scores, hooks and transcripts use demo data."} back={project ? {href:`/projects/${project.id}`,label:project.title} : undefined} action={selected.length > 0 ? <button type="button" className="pj-btn pj-primary" onClick={queueSelected}><ListPlus size={16}/>Queue selected ({selected.length})</button> : undefined}/>
+    <Heading title="Clip discovery" description={project ? `Candidates for ${project.title}. Scores, hooks and transcripts use demo data.` : "Review your candidates. Scores, hooks and transcripts use demo data."} back={project ? {href:projectHref(project.id),label:project.title} : undefined} action={selected.length > 0 ? <button type="button" className="pj-btn pj-primary" onClick={queueSelected}><ListPlus size={16}/>Queue selected ({selected.length})</button> : undefined}/>
     {projectId && <Link className="pj-btn pj-ghost pj-all" href="/clips">All workspace clips<ArrowUpRight size={15}/></Link>}
     {available.length ? <>
       <div className="pj-filter-tabs" aria-label="Clip views">{([["all","All clips",available.length],["selected","Selected",selected.length],["queued","Export queue",available.filter((clip) => queue.has(clip.id)).length]] as const).map(([key, title, number]) => <button type="button" aria-pressed={view === key} key={key} onClick={() => setView(key)}>{title}<span>{number}</span></button>)}</div>
@@ -77,14 +78,14 @@ export function Clips({ projectId }: { projectId?: string }) {
           <h2>{clip.title}</h2><p>{clip.hook}</p><p className="pj-transcript">{clip.transcript}</p>
           <div className="pj-actions">
             <button type="button" className="pj-btn" aria-label={`Preview clip ${clip.title}`} onClick={() => open(clip, "preview")}><Play size={14}/>Preview</button>
-            <Link href={`/editor/${clip.id}`} className="pj-btn pj-ghost" aria-label={`Open editor for ${clip.title}`}><Scissors size={14}/>Editor</Link>
+            <Link href={editorHref(clip.id)} className="pj-btn pj-ghost" aria-label={`Open editor for ${clip.title}`}><Scissors size={14}/>Editor</Link>
             <button type="button" className="pj-btn pj-ghost pj-icon" aria-label={`Edit details for ${clip.title}`} title="Edit details" onClick={() => open(clip, "edit")}><Pencil size={14}/></button>
             <button type="button" className="pj-btn pj-ghost pj-icon" aria-pressed={queue.has(clip.id)} aria-label={`${queue.has(clip.id) ? "Remove from" : "Add to"} export queue: ${clip.title}`} title="Toggle export queue" onClick={() => toggleExport(clip.id)}>{queue.has(clip.id) ? <Check size={14}/> : <ListPlus size={14}/>}</button>
             <button type="button" className="pj-btn pj-ghost pj-icon" aria-label={`Remove clip ${clip.title}`} title="Remove clip" onClick={() => open(clip, "remove")}><Trash2 size={14}/></button>
           </div></div>
         </article>
       )}</div> : <Empty title="No clips in this view" text="Change your search or return to all candidates." action={<button className="pj-btn" type="button" onClick={resetFilters}>Reset clip filters</button>}/>}
-    </> : <Empty title="No clips to review" text="Import footage and run a demo analysis to populate your workspace." action={project ? <Link className="pj-btn" href={`/projects/${project.id}`}>Open project</Link> : <NewProject/>}/>}
+    </> : <Empty title="No clips to review" text="Import footage and run a demo analysis to populate your workspace." action={project ? <Link className="pj-btn" href={projectHref(project.id)}>Open project</Link> : <NewProject/>}/>}
     <dialog ref={modal} className="pj-dialog" aria-labelledby="pj-dialog-title" onClose={() => dialogVideo.current?.pause()} onCancel={() => dialogVideo.current?.pause()}>
       {dialog && <>
         <button className="pj-btn pj-icon pj-ghost pj-close" type="button" aria-label="Close" onClick={close}><X size={16}/></button>
@@ -108,7 +109,7 @@ function ClipPreview({ clip, project, videoRef, close }: { clip: Clip; project?:
     }} onError={() => setError(video)}/>
     : <><Thumb src={clip.thumbnail}/><p>Video playback is unavailable for this source.</p></>}
     <p><strong>Demo transcript</strong><br/>{clip.transcript}</p>
-    <Link href={`/editor/${clip.id}`} className="pj-btn pj-primary" onClick={close}>Open in editor<ArrowUpRight size={15}/></Link></div>
+    <Link href={editorHref(clip.id)} className="pj-btn pj-primary" onClick={close}>Open in editor<ArrowUpRight size={15}/></Link></div>
 }
 
 function EditDetails({ clip, project, onSave }: { clip: Clip; project?: Project; onSave: (change: { title: string; start: number; end: number }) => void }) {

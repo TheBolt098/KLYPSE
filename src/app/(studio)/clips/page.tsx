@@ -1,8 +1,10 @@
-import { Clips } from "@/features/projects"
+import { Suspense } from "react"
+import { QueryContent } from "./query-content"
 
 export const metadata = { title: "Clip library" }
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ project?: string | string[] }> }) {
-  const { project } = await searchParams
-  return <Clips projectId={typeof project === "string" ? project : undefined} />
+export default function Page() {
+  return <Suspense fallback={<p role="status">Loading clips…</p>}>
+    <QueryContent />
+  </Suspense>
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import { projectHref, editorHref } from "@/lib/studio-routes"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Bell, CalendarDays, Check, ChevronRight, Download, FolderOpen, ListVideo, Menu, Plus, Search, X } from "lucide-react"
@@ -13,7 +14,7 @@ import { Panel, SearchPanel } from "./panels"
 import "./studio.css"
 
 export function StudioShell({ children }: { children: ReactNode }) {
-  const path = usePathname()
+  const path = usePathname().replace(/\/$/, "") || "/"
   const creators = useStudio((state) => state.creators)
   const studioId = useStudio((state) => state.activeCreatorId)
   const select = useStudio((state) => state.setActiveCreator)
@@ -111,7 +112,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
       <Panel label="Notifications" panel={notifications} className="sf-corner-panel">
         <p className="sf-panel-copy">Recent activity in {active?.name ?? "this workspace"}.</p>
         {!activityKey && <p className="sf-panel-copy">No updates match your notification preferences.</p>}
-        {recent.map(({ id, title }) => <Link key={id} className="sf-panel-item" href={`/projects/${id}`} onClick={() => notifications.current?.close()}>
+        {recent.map(({ id, title }) => <Link key={id} className="sf-panel-item" href={projectHref(id)} onClick={() => notifications.current?.close()}>
           <FolderOpen size={17} aria-hidden="true" /><span>{title}<small>Ready for review</small></span>
         </Link>)}
         {recentPosts.map(({ id, title, platform, status }) => <Link key={id} className="sf-panel-item" href="/publishing" onClick={() => notifications.current?.close()}>
@@ -121,7 +122,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
       <Panel label="Export queue" panel={exports} className="sf-corner-panel">
         <p className="sf-panel-copy">Save a JSON edit plan for queued clips. Rendering video requires an integration.</p>
         {queued.length ? queued.map(({ id, title }) => <div className="sf-queue-row" key={id}>
-          <Link href={`/editor/${id}`} onClick={() => exports.current?.close()}>{title}</Link>
+          <Link href={editorHref(id)} onClick={() => exports.current?.close()}>{title}</Link>
           <button type="button" className="sf-icon" aria-label={`Remove ${title} from export queue`} onClick={() => toggleExport(id)}><X size={16} aria-hidden="true" /></button>
         </div>) : <Link className="sf-panel-item" href="/clips" onClick={() => exports.current?.close()}>Choose clips from the library</Link>}
         {queued.length > 0 && <button type="button" className="sf-primary sf-download" onClick={downloadPlan}><Download size={16} aria-hidden="true" /> Download edit plan</button>}

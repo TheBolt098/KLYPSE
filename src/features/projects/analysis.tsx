@@ -1,4 +1,5 @@
 "use client"
+import { editorHref, projectClipsHref } from "@/lib/studio-routes"
 import { ArrowRight, Check, Circle, ScanLine, Sparkles } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
@@ -39,7 +40,7 @@ function ProjectAnalysis({ project }: { project: Project }) {
   const ready = status === "ready"
   const stage = Math.min(stages.length - 1, Math.floor(progress / 100 * stages.length))
   const candidates = clips.filter((item) => item.projectId === id)
-  const view = `/clips?project=${encodeURIComponent(id)}`
+  const view = projectClipsHref(id)
   useEffect(() => {
     if (status !== "analyzing") return
     const started = analysisStartedAt ?? (Date.parse(createdAt) || Date.now())
@@ -72,6 +73,6 @@ function ProjectAnalysis({ project }: { project: Project }) {
       if (status === "draft" && !project.duration && Number.isFinite(duration) && duration > 0) updateProject(id, { duration })
     }} /> : <Empty title="Source video unavailable" text={project.source === "url" ? "This link is saved as a reference. Hosted platform playback requires an integration." : "The original media is unavailable in this browser."}/>}</Section>
     <Section title="Transcript preview"><div className="pj-panel pj-pad pj-stack"><div className="pj-wave" role="img" aria-label="Illustrative audio timeline">{waveform.map((value,index) => <i key={index} style={{height:`${value}%`,opacity: ready || (index / waveform.length < progress / 100) ? 1 : .36}}/>)}</div><p>{candidates[0]?.transcript ?? (running && stage >= 2 ? examples[0].transcript : "Example text appears during the transcript stage.")}</p><small>Illustrative timeline and sample text</small></div></Section></div>
-    <Section title="Detected moments" href={ready ? view : undefined} label="See all candidates">{candidates.length ? <div className="pj-cards">{candidates.map((item) => <Link href={`/editor/${item.id}`} key={item.id} className="pj-panel pj-mini"><Thumb src={item.thumbnail}/><span><strong>{item.title}</strong><small>{time(item.start)}–{time(item.end)} · demo score {item.score}</small></span></Link>)}</div> : <Empty title="No candidates yet" text="Example moments appear when the simulation ends."/>}</Section>
+    <Section title="Detected moments" href={ready ? view : undefined} label="See all candidates">{candidates.length ? <div className="pj-cards">{candidates.map((item) => <Link href={editorHref(item.id)} key={item.id} className="pj-panel pj-mini"><Thumb src={item.thumbnail}/><span><strong>{item.title}</strong><small>{time(item.start)}–{time(item.end)} · demo score {item.score}</small></span></Link>)}</div> : <Empty title="No candidates yet" text="Example moments appear when the simulation ends."/>}</Section>
   </div>
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { editorHref } from "@/lib/studio-routes"
 import { CalendarDays, CalendarPlus, Camera, ChevronLeft, ChevronRight, Clapperboard, Clock3, Music2, Pencil, Play, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -158,7 +159,7 @@ export function Publishing() {
           {detail.description && <p className={styles.description}>{detail.description}</p>}
           {detail.status === "failed" && <p className={common.error}>Sample failure · The account connection expired.</p>}
           <div className={styles.actions}>
-            {clipIds.has(detail.clipId) && <Link className={common.secondary} href={`/editor/${detail.clipId}`}>Open clip</Link>}
+            {clipIds.has(detail.clipId) && <Link className={common.secondary} href={editorHref(detail.clipId)}>Open clip</Link>}
             {detail.status === "scheduled" && <>
               <button className={common.secondary} type="button" onClick={() => show({ kind: "compose", post: detail, key: crypto.randomUUID() })}><Pencil size={14} /> Edit scheduled post</button>
               <button className={common.danger} type="button" onClick={() => remove(detail)}><Trash2 size={15} /> Remove scheduled post</button>

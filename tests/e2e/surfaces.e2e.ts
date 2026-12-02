@@ -4,10 +4,10 @@ const studioRoutes = [
   "/dashboard",
   "/projects",
   "/projects/new",
-  "/projects/sample-film",
+  "/projects/view/?id=sample-film",
   "/clips",
   "/editor",
-  "/editor/sample-clip",
+  "/editor/?id=sample-clip",
   "/live",
   "/creators",
   "/publishing",
@@ -47,7 +47,7 @@ for (const route of ["/", ...studioRoutes]) {
 
 test("the landing call to action opens the studio", async ({ page }) => {
   await page.goto("/")
-  await page.locator("main").getByRole("link").and(page.locator("a[href='/dashboard']")).first().click()
+  await page.locator("main").getByRole("link").and(page.locator("a[href='/dashboard/']")).first().click()
   await expect(page).toHaveURL(/\/dashboard\/?$/)
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible()
 })
@@ -70,7 +70,7 @@ test("the landing hero remains available without motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-  await expect(page.locator("main").getByRole("link").and(page.locator("a[href='/dashboard']")).first()).toBeVisible()
+  await expect(page.locator("main").getByRole("link").and(page.locator("a[href='/dashboard/']")).first()).toBeVisible()
   await expect(page.locator("canvas")).toHaveCount(0)
 })
 
@@ -85,6 +85,6 @@ test("command search opens a project by keyboard", async ({ page }) => {
   await input.press("ArrowDown")
   await expect(search.getByRole("link", { name: "The Long Way Home" })).toBeFocused()
   await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(/\/projects\/sample-film$/)
+  await expect(page).toHaveURL(/\/projects\/view\/\?id=sample-film$/)
   await expect(search).toBeHidden()
 })

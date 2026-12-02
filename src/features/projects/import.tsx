@@ -1,4 +1,5 @@
 "use client"
+import { projectHref } from "@/lib/studio-routes"
 import { ArrowRight, Clapperboard, Link2, Upload } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
@@ -79,7 +80,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
     try {
       if (source.file) await saveMedia(id, source.file)
       addProject({ id, title, source: source.type, sourceUrl: source.sourceUrl, mediaId: source.file ? id : undefined, duration: source.duration, thumbnail: source.thumbnail, size: source.file?.size ?? 0, creatorId: activeCreatorId, createdAt: new Date().toISOString(), status, analysisStartedAt: status === "analyzing" ? Date.now() : undefined })
-      router.push(`/projects/${id}`)
+      router.push(projectHref(id))
     } catch {
       setSaving(false)
       setError("The video couldn’t be saved in this browser. Try a smaller file or free some storage.")
