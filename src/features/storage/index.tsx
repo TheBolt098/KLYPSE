@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { api } from "@/services/api";
 import { deleteMedia } from "@/services/media";
+import { useAuth } from "@/stores/auth";
 import { useStudio } from "@/stores/studio";
 import type { Project } from "@/types/studio";
 import { Meter, ToolHeader, ToolPanel } from "../settings/shared";
@@ -27,9 +29,12 @@ type Quota = { available: false } | { available: true; usage: number; quota: num
 export function Storage() {
   const projects = useStudio((state) => state.projects);
   const removeProject = useStudio((state) => state.removeProject);
+  const workspaceId = useStudio((state) => state.activeCreatorId);
+  const accessToken = useAuth((state) => state.accessToken);
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [search, setSearch] = useState("");
   const [quota, setQuota] = useState<Quota>();
+  const [serverUsage, setServerUsage] = useState<number | null>(null);
   const [selected, setSelected] = useState<Project>();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +46,17 @@ export function Storage() {
   useEffect(() => {
     let current = true;
     async function readQuota() {
+      if (accessToken && workspaceId) {
+        try {
+          const summary = await api.storage.summary(workspaceId);
+          if (!current) return;
+          setServerUsage(summary.used_bytes);
+          setQuota({ available: true, usage: summary.used_bytes, quota: summary.quota_bytes });
+          return;
+        } catch {
+          // fall back to browser quota check
+        }
+      }
       try {
         const estimate = await navigator.storage?.estimate();
         const { usage, quota } = estimate ?? {};
@@ -56,9 +72,9 @@ export function Storage() {
     }
     void readQuota();
     return () => { current = false; };
-  }, [projects]);
+  }, [projects, accessToken, workspaceId]);
 
-  const uploadBytes = projects.reduce((bytes, project) => project.source === "upload" ? bytes + project.size : bytes, 0);
+  const uploadBytes = serverUsage ?? projects.reduce((bytes, project) => project.source === "upload" ? bytes + project.size : bytes, 0);
   const counts = { upload: 0, url: 0, sample: 0 };
   for (const { source } of projects) counts[source]++;
   const searchTerm = search.trim().toLowerCase();
@@ -73,7 +89,7 @@ export function Storage() {
     setRemoving(true);
     setError("");
     try {
-      if (selected.mediaId) await deleteMedia(selected.mediaId);
+      if (selected.mediaId && !accessToken) await deleteMedia(selected.mediaId);
       removeProject(selected.id);
       setSelected(undefined);
       setStatus(`${selected.title} was removed.`);
@@ -86,21 +102,21 @@ export function Storage() {
   }
 
   return <div className={css.page}>
-    <ToolHeader label="Studio files" title="Storage" description="Review the media and source references saved in this browser." actions={
+    <ToolHeader label="Studio files" title="Storage" description={accessToken ? "Review workspace media, rendered exports, and storage quota." : "Review the media and source references saved in this browser."} actions={
       <Link href="/projects/new" className={css.primary}><Upload size={15} aria-hidden="true" /> Import video</Link>
     } />
     <div className={styles.summary}>
-      <ToolPanel title="Studio uploads" description="Video files saved to IndexedDB" action={<Database size={18} aria-hidden="true" />}>
+      <ToolPanel title="Studio uploads" description={accessToken ? "Files stored in workspace storage" : "Video files saved to IndexedDB"} action={<Database size={18} aria-hidden="true" />}>
         <div className={styles.metric}>
           <strong>{formatMediaSize(uploadBytes)}</strong>
           <span>{counts.upload} {counts.upload === 1 ? "media file" : "media files"} across your workspaces</span>
         </div>
       </ToolPanel>
-      <ToolPanel title="Browser quota" description="Estimated usage for this site" action={<HardDrive size={18} aria-hidden="true" />}>
+      <ToolPanel title={accessToken ? "Workspace quota" : "Browser quota"} description={accessToken ? "Allocated workspace limit" : "Estimated usage for this site"} action={<HardDrive size={18} aria-hidden="true" />}>
         {quota?.available ? <div className={styles.quota}>
           <div><strong>{formatMediaSize(quota.usage)}</strong><span>of {formatMediaSize(quota.quota)}</span></div>
           <Meter label="Site storage usage" value={100 * quota.usage / quota.quota} />
-        </div> : <p className={css.muted}>{quota ? "Browser estimate unavailable." : "Checking the browser quota…"}</p>}
+        </div> : <p className={css.muted}>{quota ? "Browser estimate unavailable." : "Checking the storage quota…"}</p>}
       </ToolPanel>
     </div>
     <ToolPanel title="Project sources" description="Filter your sources or remove a project and its associated clips." action={
@@ -157,7 +173,7 @@ export function Storage() {
         <DialogHeader>
           <DialogTitle>Remove project?</DialogTitle>
           <DialogDescription>
-            This removes <strong>{selected?.title}</strong>, its clips, and related queue entries from this browser.
+            This removes <strong>{selected?.title}</strong>, its clips, and related queue entries.
             {selected?.mediaId ? " The saved video file will also be deleted." : ""}
           </DialogDescription>
         </DialogHeader>

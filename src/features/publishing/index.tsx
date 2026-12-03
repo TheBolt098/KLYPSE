@@ -1,10 +1,12 @@
 "use client";
 
 import { editorHref } from "@/lib/studio-routes"
-import { CalendarDays, CalendarPlus, Camera, ChevronLeft, ChevronRight, Clapperboard, Clock3, Music2, Pencil, Play, Trash2 } from "lucide-react";
+import { CalendarDays, CalendarPlus, Camera, ChevronLeft, ChevronRight, Clapperboard, Clock3, Music2, Pencil, Play, Send, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { api } from "@/services/api";
+import { useAuth } from "@/stores/auth";
 import { useStudio } from "@/stores/studio";
 import type { Post } from "@/types/studio";
 import { WorkflowDialog } from "../workflow/dialog";
@@ -15,11 +17,17 @@ import styles from "./publishing.module.css";
 
 const icons = { YouTube: Play, Instagram: Camera, TikTok: Music2 };
 const slots = { YouTube: "Shorts", Instagram: "Reels", TikTok: "Video" };
-const statusLabels = { scheduled: "Demo scheduled", published: "Sample published", failed: "Sample failed" };
+const statusLabels = {
+  scheduled: "Scheduled",
+  publishing: "Publishing",
+  published: "Published",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
 type Modal = { kind: "compose"; post?: Post; key: string } | { kind: "details"; post: Post };
 
 function status(status: Post["status"]) {
-  return <span data-status={status} className={styles.status}><i />{statusLabels[status]}</span>;
+  return <span data-status={status} className={styles.status}><i />{statusLabels[status] || status}</span>;
 }
 
 function subscribeToday(notify: () => void) {
@@ -35,6 +43,7 @@ export function Publishing() {
   const allPosts = useStudio((state) => state.posts);
   const projects = useStudio((state) => state.projects);
   const creatorId = useStudio((state) => state.activeCreatorId);
+  const accessToken = useAuth((state) => state.accessToken);
   const today = useSyncExternalStore(subscribeToday, getToday, getServerDay);
   const [month, setMonth] = useState<Date | null>(null);
   const [selectedDay, selectDay] = useState("");
@@ -42,6 +51,9 @@ export function Publishing() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [accountStates, setAccountStates] = useState<
+    Record<string, { connected: boolean; status: string; credentials_configured: boolean; requirement_note?: string | null }>
+  >({});
   const reduceMotion = useReducedMotion();
   const activeMonth = month ?? firstOfMonth(parseDate(today));
   const projectIds = new Set(projects.filter((project) => project.creatorId === creatorId).map((project) => project.id));
@@ -63,6 +75,46 @@ export function Publishing() {
       return tab === "queue" ? order : -order;
     });
 
+  useEffect(() => {
+    if (!accessToken || !creatorId) return;
+    let active = true;
+    api.integrations
+      .accounts(creatorId)
+      .then((res) => {
+        if (!active) return;
+        const next: Record<string, { connected: boolean; status: string; credentials_configured: boolean; requirement_note?: string | null }> = {};
+        for (const p of res.platforms) next[p.platform] = p;
+        setAccountStates(next);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [accessToken, creatorId]);
+
+  async function connectPlatform(platform: string) {
+    if (!accessToken) {
+      setNotice("Sign in to connect social publishing accounts.");
+      return;
+    }
+    try {
+      const res = await api.integrations.connect(platform, creatorId);
+      window.open(res.auth_url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : `Cannot connect ${platform}.`);
+    }
+  }
+
+  async function disconnectPlatform(platform: string) {
+    if (!accessToken) return;
+    await api.integrations.disconnect(platform, creatorId).catch(() => {});
+    setAccountStates((cur) => ({
+      ...cur,
+      [platform]: { ...cur[platform], connected: false, status: "not_connected" },
+    }));
+    setNotice(`Disconnected ${platform}.`);
+  }
+
   function show(next: Modal) {
     setModal(next);
     setOpen(true);
@@ -77,20 +129,33 @@ export function Publishing() {
     selectDay("");
     setTab("queue");
     setOpen(false);
-    setNotice(`Saved to the demo queue for ${fullDate.format(date)} at ${timeLabel.format(date)}.`);
+    setNotice(`Saved to the publishing queue for ${fullDate.format(date)} at ${timeLabel.format(date)}.`);
   }
 
   function remove(post: Post) {
     useStudio.getState().removePost(post.id);
     setOpen(false);
-    setNotice("Removed from the demo queue.");
+    setNotice("Removed from the publishing queue.");
+  }
+
+  async function publishNow(post: Post) {
+    if (!accessToken) return;
+    try {
+      await api.publishing.publishNow(post.id);
+      setNotice(`Published "${post.title}" to ${post.platform}.`);
+      setOpen(false);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Publishing failed.");
+      await useStudio.getState().syncFromBackend();
+      setOpen(false);
+    }
   }
 
   const detail = modal?.kind === "details" ? modal.post : null;
   const title = detail?.title ?? (modal?.post ? "Edit scheduled post" : "Schedule post");
   const description = detail
     ? `${detail.platform} · ${fullDate.format(new Date(detail.scheduledAt))} at ${timeLabel.format(new Date(detail.scheduledAt))}`
-    : "Save a plan to this browser’s demo queue. Times use your device’s timezone.";
+    : "Schedule a release time. Times use your device’s timezone.";
 
   return (
     <section className={common.root}>
@@ -101,10 +166,24 @@ export function Publishing() {
       <div className={styles.accounts} aria-label="Publishing accounts">
         {platforms.map((platform) => {
           const Icon = icons[platform];
+          const state = accountStates[platform];
+          const label = state?.connected
+            ? "Connected"
+            : state?.status === "credentials_required"
+              ? "Setup required"
+              : "Not connected";
           return <article key={platform} className={`${common.panel} ${styles.account}`}>
             <div className={styles.channel} data-platform={platform}><Icon size={17} /></div>
             <div><h2>{platform}</h2><p>{slots[platform]}</p></div>
-            <span className={common.tag}>Not connected</span>
+            {accessToken ? (
+              state?.connected ? (
+                <button type="button" className={common.tag} onClick={() => void disconnectPlatform(platform)}>Connected · Disconnect</button>
+              ) : (
+                <button type="button" className={common.tag} onClick={() => void connectPlatform(platform)} title={state?.requirement_note || undefined}>{label}</button>
+              )
+            ) : (
+              <span className={common.tag}>Not connected</span>
+            )}
           </article>;
         })}
       </div>
@@ -129,10 +208,10 @@ export function Publishing() {
               </button>;
             })}
           </div>
-          <footer className={styles.legend}><span><i /> Demo queue</span><span><i data-status="published" /> Sample history</span></footer>
+          <footer className={styles.legend}><span><i /> Queue</span><span><i data-status="published" /> History</span></footer>
         </section>
         <section className={`${common.panel} ${styles.posts}`} aria-label="Post activity">
-          <div className={styles.sectionHead}><div><div className={styles.label}>Local demo</div><h2>Post activity</h2></div><Clapperboard size={19} /></div>
+          <div className={styles.sectionHead}><div><div className={styles.label}>{accessToken ? "Workspace" : "Local demo"}</div><h2>Post activity</h2></div><Clapperboard size={19} /></div>
           <div className={styles.tabs} role="group" aria-label="Filter post activity">
             <button aria-pressed={tab === "queue"} type="button" onClick={() => setTab("queue")}>Queue <span>{queueCount}</span></button>
             <button aria-pressed={tab === "history"} type="button" onClick={() => setTab("history")}>History <span>{posts.length - queueCount}</span></button>
@@ -147,20 +226,21 @@ export function Publishing() {
                 <span className={styles.postMeta}><strong>{post.title}</strong><span>{shortDate.format(date)} · {timeLabel.format(date)}</span></span>
                 {status(post.status)}
               </button></li>;
-            })}</ul> : <div className={styles.empty}><Clock3 size={21} /><strong>{selectedDay ? "Nothing on this date" : tab === "queue" ? "Your queue is clear" : "No sample posts yet"}</strong><p>{tab === "queue" ? "Schedule a clip to start planning." : "Sample publishing results appear here."}</p></div>}
+            })}</ul> : <div className={styles.empty}><Clock3 size={21} /><strong>{selectedDay ? "Nothing on this date" : tab === "queue" ? "Your queue is clear" : "No posts yet"}</strong><p>{tab === "queue" ? "Schedule a clip to start planning." : "Publishing results appear here."}</p></div>}
           </motion.div>
         </section>
       </div>
-      <p className={common.notice} role="status">{notice || "Scheduling saves a draft plan locally. Social publishing requires connected accounts."}</p>
+      <p className={common.notice} role="status">{notice || "Scheduling persists to your workspace. Social publishing requires connected OAuth accounts."}</p>
       <WorkflowDialog open={open} onClose={() => setOpen(false)} title={title} description={description}>
         {modal?.kind === "compose" && <PostForm key={modal.key} clips={clips} day={selectedDay || today} post={modal.post} onSave={save} />}
         {detail && <div className={common.form}>
           {status(detail.status)}
           {detail.description && <p className={styles.description}>{detail.description}</p>}
-          {detail.status === "failed" && <p className={common.error}>Sample failure · The account connection expired.</p>}
+          {detail.status === "failed" && <p className={common.error}>{detail.errorMessage || "Publishing failed · Check account connection."}</p>}
           <div className={styles.actions}>
             {clipIds.has(detail.clipId) && <Link className={common.secondary} href={editorHref(detail.clipId)}>Open clip</Link>}
             {detail.status === "scheduled" && <>
+              {accessToken && <button className={common.primary} type="button" onClick={() => void publishNow(detail)}><Send size={14} /> Publish now</button>}
               <button className={common.secondary} type="button" onClick={() => show({ kind: "compose", post: detail, key: crypto.randomUUID() })}><Pencil size={14} /> Edit scheduled post</button>
               <button className={common.danger} type="button" onClick={() => remove(detail)}><Trash2 size={15} /> Remove scheduled post</button>
             </>}
