@@ -26,7 +26,7 @@ function parseSource(value: string) {
 }
 function sampleSource(): Source {
   const sample = sampleProjects[0]
-  return { type: "sample", name: "Spliceform sample", title: sample.title, video: "/media/sample.mp4", duration: sample.duration, thumbnail: sample.thumbnail }
+  return { type: "sample", name: "KLYPSE sample", title: sample.title, video: "/media/sample.mp4", duration: sample.duration, thumbnail: sample.thumbnail }
 }
 function captureFrame(video: HTMLVideoElement) {
   if (!video.videoWidth || !video.videoHeight) return

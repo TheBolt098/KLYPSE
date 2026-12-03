@@ -1,6 +1,6 @@
 # Design system
 
-Spliceform uses documentary-film imagery, warm paper on the public site, and a graphite editing surface. Citron signals a primary action, progress, or selection.
+KLYPSE uses documentary-film imagery, warm paper on the public site, and a graphite editing surface. Citron signals a primary action, progress, or selection.
 
 | Token | Dark studio | Light studio |
 | --- | --- | --- |

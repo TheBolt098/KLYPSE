@@ -14,7 +14,7 @@ const links = [
 ] as const
 
 export function Wordmark() {
-  return <span className={styles.wordmark}><span className={styles.mark} aria-hidden="true" />Spliceform<span>.</span></span>
+  return <span className={styles.wordmark}><span className={styles.mark} aria-hidden="true" />KLYPSE<span>.</span></span>
 }
 
 export function HomeHeader() {
@@ -30,7 +30,7 @@ export function HomeHeader() {
       toggle.current?.focus()
     }}>
       <div className={styles.headerInner}>
-        <Link href="/" aria-label="Spliceform home"><Wordmark /></Link>
+        <Link href="/" aria-label="KLYPSE home"><Wordmark /></Link>
         <nav id={navigationId} className={styles.nav} data-expanded={expanded} aria-label="Landing page">
           {links.map(([href, label]) => <a href={href} key={href} onClick={() => setExpanded(false)}>{label}</a>)}
         </nav>

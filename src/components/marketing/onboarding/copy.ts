@@ -1,6 +1,6 @@
 const welcome = {
   visual: "welcome",
-  title: "Welcome to Spliceform.",
+  title: "Welcome to KLYPSE.",
   description: "Take a short tour of the studio, from your first piece of footage to a cut ready to share.",
   action: "Start introduction",
 } as const
@@ -9,7 +9,7 @@ const steps = [
   {
     visual: "import",
     title: "Start with your footage.",
-    description: "Upload a video or bring a supported source link. Spliceform gives you a workspace to start shaping your next cut.",
+    description: "Upload a video or bring a supported source link. KLYPSE gives you a workspace to start shaping your next cut.",
     action: "Continue",
   },
   {
@@ -28,7 +28,7 @@ const steps = [
     visual: "release",
     title: "Give every cut a place.",
     description: "Organize your clips, prepare captions and create a publishing plan for your short-form content.",
-    action: "Enter Spliceform",
+    action: "Enter KLYPSE",
   },
 ] as const
 

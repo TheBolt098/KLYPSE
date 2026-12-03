@@ -11,7 +11,7 @@ import styles from "./onboarding.module.css"
 import { useHomeReady } from "../use-home-ready"
 
 const preferenceKey = "spliceform_intro_completed"
-const replayEvent = "spliceform:open-intro"
+const replayEvent = "klypse:open-intro"
 let dismissedForThisPage = false
 
 function canSkipAutoOpening() {
@@ -49,7 +49,7 @@ function activeElement() {
 }
 
 function visibleTrigger() {
-  return Array.from(document.querySelectorAll<HTMLButtonElement>("[data-spliceform-intro-trigger]"))
+  return Array.from(document.querySelectorAll<HTMLButtonElement>("[data-klypse-intro-trigger]"))
     .find((button) => button.getClientRects().length > 0 && !button.closest("[inert]"))
 }
 
@@ -61,7 +61,7 @@ export function IntroTrigger({ children = "Take a tour", className }: { children
       disabled={!ready}
       className={className}
       aria-haspopup="dialog"
-      data-spliceform-intro-trigger
+      data-klypse-intro-trigger
       onClick={(event) => {
         window.dispatchEvent(new CustomEvent(replayEvent, { detail: event.currentTarget }))
       }}

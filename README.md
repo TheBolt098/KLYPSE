@@ -1,6 +1,6 @@
-# Spliceform
+# KLYPSE
 
-Spliceform is a browser-local studio for turning longer footage into short clips. Start with sample footage or a local file, explore suggested cuts, trim and caption a clip, then draft a release plan.
+KLYPSE is a browser-local studio for turning longer footage into short clips. Start with sample footage or a local file, explore suggested cuts, trim and caption a clip, then draft a release plan.
 
 ## Run locally
 

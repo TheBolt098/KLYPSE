@@ -1,6 +1,6 @@
 ---
 name: elite-frontend
-description: Design refined, usable Spliceform experiences.
+description: Design refined, usable KLYPSE experiences.
 ---
 
 # Elite Frontend

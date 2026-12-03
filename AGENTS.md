@@ -1,4 +1,4 @@
-# Spliceform
+# KLYPSE
 
 Preserve the documentary-inspired visual identity and the studio's browser-local workflows. Read the design and architecture documents before changing layout or persistence. Use the current Next.js docs bundled with the installed version when changing routing or build configuration.
 

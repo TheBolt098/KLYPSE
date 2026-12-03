@@ -11,7 +11,7 @@ export function Mark() {
 }
 
 export function Avatar({ creator }: { creator?: Creator }) {
-  return <span className="sf-avatar" style={{ backgroundColor: creator?.color }} aria-hidden="true">{creator?.avatar || "S"}</span>
+  return <span className="sf-avatar" style={{ backgroundColor: creator?.color }} aria-hidden="true">{creator?.avatar || "K"}</span>
 }
 
 export function Dock({
@@ -24,7 +24,7 @@ export function Dock({
   mobile?: boolean
 }) {
   return <div className="sf-dock-inner">
-    {!mobile && <Link href="/" className="sf-brand"><Mark /> <span>Spliceform<span>.</span></span></Link>}
+    {!mobile && <Link href="/" className="sf-brand"><Mark /> <span>KLYPSE<span>.</span></span></Link>}
     <button type="button" className="sf-workspace-choice" title="Switch workspace" aria-haspopup="dialog" onClick={chooseWorkspace}>
       <Avatar creator={creator} />
       <span><strong>{creator?.name ?? "Workspace"}</strong><small>Creator workspace</small></span>
@@ -44,7 +44,7 @@ export function Dock({
     </nav>
     <div className="sf-dock-bottom">
       <Link href="/projects/new" className="sf-primary" onClick={close}><Plus size={16} aria-hidden="true" /> New project</Link>
-      <Link href="/" className="sf-home-link" onClick={close}><AudioLines size={15} aria-hidden="true" /><span>Spliceform home</span><ArrowUpRight size={13} aria-hidden="true" /></Link>
+      <Link href="/" className="sf-home-link" onClick={close}><AudioLines size={15} aria-hidden="true" /><span>KLYPSE home</span><ArrowUpRight size={13} aria-hidden="true" /></Link>
     </div>
   </div>
 }

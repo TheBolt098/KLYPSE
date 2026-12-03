@@ -38,7 +38,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
   const notifications = useRef<HTMLDialogElement>(null)
   const exports = useRef<HTMLDialogElement>(null)
   const menu = useRef<HTMLDialogElement>(null)
-  const initials = preferences.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "S"
+  const initials = preferences.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "K"
 
   useEffect(() => {
     document.documentElement.dataset.studioTheme = preferences.theme
@@ -64,7 +64,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
     const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, clips: plan }, null, 2)], { type: "application/json" }))
     const download = document.createElement("a")
     download.href = url
-    download.download = "spliceform-edit-plan.json"
+    download.download = "klypse-edit-plan.json"
     download.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -79,7 +79,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
         <header className="sf-topbar">
           <div className="sf-breadcrumb">
             <button type="button" className="sf-icon sf-mobile-menu" aria-label="Open navigation" aria-haspopup="dialog" onClick={() => menu.current?.showModal()}><Menu size={20} aria-hidden="true" /></button>
-            <Link href="/" className="sf-mobile-mark" aria-label="Spliceform home"><Mark /></Link>
+            <Link href="/" className="sf-mobile-mark" aria-label="KLYPSE home"><Mark /></Link>
             <Link href="/dashboard" className="sf-crumb-studio">Studio</Link><ChevronRight size={14} aria-hidden="true" />
             <span>{breadcrumb(path)}</span>
           </div>

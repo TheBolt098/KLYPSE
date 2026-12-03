@@ -138,7 +138,7 @@ const sections = [
 
 export function Settings() {
   return <div className={css.page}>
-    <ToolHeader label="Studio preferences" title="Settings" description="Make Spliceform work the way you do." />
+    <ToolHeader label="Studio preferences" title="Settings" description="Make KLYPSE work the way you do." />
     <Tabs.Root defaultValue="account" className={styles.layout}>
       <Tabs.List aria-label="Settings sections" className={styles.nav}>
         {sections.map(({ id, label, icon: Icon }) => <Tabs.Trigger key={id} value={id}><Icon size={17} />{label}</Tabs.Trigger>)}

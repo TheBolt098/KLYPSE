@@ -9,7 +9,7 @@ const editorial = Instrument_Serif({
 })
 
 export const metadata: Metadata = {
-  title: { default: "Spliceform — The short-form video studio", template: "%s · Spliceform" },
+  title: { default: "KLYPSE — The short-form video studio", template: "%s · KLYPSE" },
   description: "Import longer footage, find the good parts, refine your short clips, and prepare a release plan.",
 }
 

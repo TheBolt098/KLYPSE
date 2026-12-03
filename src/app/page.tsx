@@ -12,7 +12,7 @@ import { WorkflowDemo } from "@/components/marketing/workflow-demo"
 import styles from "@/components/marketing/marketing.module.css"
 
 export const metadata: Metadata = {
-  title: { absolute: "Spliceform — The art of the cut" },
+  title: { absolute: "KLYPSE — The art of the cut" },
   description: "Find the strongest moments in long-form footage, refine your clips, and plan the next release in one creative studio.",
 }
 
@@ -121,13 +121,13 @@ export default function Home() {
           <div className={styles.ctaGuides} aria-hidden="true"><i /><i /><i /><span /></div>
           <div className={styles.section}>
             <h2 id="cta-title">Your next cut <em>starts here.</em></h2>
-            <StudioLink>Launch Spliceform</StudioLink>
+            <StudioLink>Launch KLYPSE</StudioLink>
           </div>
         </section>
       </main>
       <footer className={styles.footer}>
         <div className={styles.section}>
-          <Link href="/" aria-label="Spliceform home"><Wordmark /></Link>
+          <Link href="/" aria-label="KLYPSE home"><Wordmark /></Link>
           <nav aria-label="Footer">
             <a href="#workflow">Workflow</a><a href="#editing">Editing</a><a href="#publishing">Publishing</a>
             <IntroTrigger className={styles.footerTour}>Take a tour</IntroTrigger>
