@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm AS studio
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 KLYPSE_DATA_DIR=/data
 WORKDIR /app
 COPY backend/requirements.txt backend/
@@ -16,3 +16,12 @@ RUN --mount=type=secret,id=pip_ca set -eu; \
 USER studio
 EXPOSE 8000
 CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000","--no-access-log"]
+
+FROM studio AS whisper
+USER root
+RUN --mount=type=secret,id=pip_ca set -eu; \
+    if [ -f /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi; \
+    pip install --disable-pip-version-check --no-cache-dir faster-whisper==1.2.1
+USER studio
+
+FROM studio AS runtime

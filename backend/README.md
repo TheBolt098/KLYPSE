@@ -69,7 +69,13 @@ Workspace roles control reads, edits and membership changes. Browser-local demo 
 
 ## AI, captions and reframing
 
-Set `OPENAI_API_KEY` on the server or save an OpenAI connection in Settings for speech transcription. For local transcription, install `faster-whisper` into the worker environment, provision a compatible CTranslate2 model directory, and set `KLYPSE_WHISPER_MODEL` to its absolute path. For containers this requires a worker image with the optional package and a model mounted into it. The model loads locally on CPU.
+Set `OPENAI_API_KEY` on the server or save an OpenAI connection in Settings for hosted transcription. To run speech recognition on CPU with Compose, provision a compatible CTranslate2 Whisper model readable by the worker (UID 10001), then run:
+
+```sh
+KLYPSE_MODEL_DIR=/absolute/path/to/model docker compose -f compose.yaml -f compose.whisper.yaml up --build -d --wait
+```
+
+The override installs Faster Whisper in the worker image and mounts the model read-only. It runs with the Hugging Face client in offline mode. For native Python, install `faster-whisper==1.2.1` in the worker environment and set `KLYPSE_WHISPER_MODEL` to the model's absolute path.
 
 Provider tests check a real endpoint. Saved credentials are encrypted using the server key. Chat can also use Gemini (`GEMINI_API_KEY`), Anthropic (`ANTHROPIC_API_KEY`), Grok (`XAI_API_KEY`), Groq (`GROQ_API_KEY`), OpenRouter (`OPENROUTER_API_KEY`), DeepSeek (`DEEPSEEK_API_KEY`) or Mistral (`MISTRAL_API_KEY`). Model access depends on the connected account. For operator-managed services configure `KLYPSE_OLLAMA_URL`, `KLYPSE_LM_STUDIO_URL` or `KLYPSE_CUSTOM_AI_URL` to the corresponding API base. Container services need a network address reachable from inside the container.
 

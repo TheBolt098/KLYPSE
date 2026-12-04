@@ -3,6 +3,7 @@
 Needs FFmpeg with Flite for speech synthesis. Starts an isolated local HTTP API
 and worker. Uses CPU inference, local files, and the offline model cache.
 """
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -47,7 +48,7 @@ def process(args, env, folder):
 @pytest.mark.skipif(not os.getenv("KLYPSE_TEST_WHISPER_MODEL"), reason="Requires an installed local Whisper model")
 def test_local_speech_to_captioned_export(tmp_path):
     model = Path(os.environ["KLYPSE_TEST_WHISPER_MODEL"]).resolve(strict=True)
-    pytest.importorskip("faster_whisper")
+    assert importlib.util.find_spec("faster_whisper") is not None, "Install faster-whisper for the speech test"
     source = tmp_path / "speech.mp4"
     sentence = "We are making a short video about the mountains. The morning light is beautiful."
     subprocess.run([

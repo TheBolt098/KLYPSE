@@ -1,0 +1,15 @@
+services:
+  worker:
+    image: klypse-worker-whisper:local
+    build:
+      target: whisper
+    environment:
+      KLYPSE_WHISPER_MODEL: /models/whisper
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - type: bind
+        source: ${KLYPSE_MODEL_DIR:?Set KLYPSE_MODEL_DIR to an installed Whisper model directory}
+        target: /models/whisper
+        read_only: true
+        bind:
+          create_host_path: false

@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/**'
       - 'compose.yaml'
+      - 'compose.whisper.yaml'
       - 'public/media/sample.mp4'
       - '.github/scripts/compose_smoke.py'
       - '.github/workflows/backend-compose.yml'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'backend/**'
       - 'compose.yaml'
+      - 'compose.whisper.yaml'
       - 'public/media/sample.mp4'
       - '.github/scripts/compose_smoke.py'
       - '.github/workflows/backend-compose.yml'
@@ -36,6 +38,22 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8000/ready
       - name: Render and verify a signed MP4 download
         run: docker compose exec -T api python - < .github/scripts/compose_smoke.py
+      - name: Transcribe generated speech and verify rendered captions in the offline worker image
+        env:
+          KLYPSE_MODEL_DIR: ${{ runner.temp }}/tiny.en
+        run: |
+          mkdir -p "$KLYPSE_MODEL_DIR"
+          revision=0d3d19a32d3338f10357c0889762bd8d64bbdeba
+          for file in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/$revision/$file" \
+              --output "$KLYPSE_MODEL_DIR/$file"
+          done
+          docker compose -f compose.yaml -f compose.whisper.yaml build worker
+          docker compose -f compose.yaml -f compose.whisper.yaml run --rm --no-deps \
+            -e KLYPSE_TEST_WHISPER_MODEL=/models/whisper \
+            -v "$GITHUB_WORKSPACE/backend/tests:/app/backend/tests:ro" worker \
+            sh -ec 'pip install --disable-pip-version-check --no-cache-dir --target /tmp/test-tools pytest && PYTHONPATH=/tmp/test-tools python -m pytest -p no:cacheprovider -q backend/tests/test_local_speech.py'
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 100
