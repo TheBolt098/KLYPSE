@@ -55,6 +55,8 @@ export interface Creator {
 }
 
 export interface Post {
+  audience?: string
+  retryable?: boolean
   id: string
   clipId: string
   title: string

@@ -2,8 +2,9 @@
 
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
+import { loadAccountPreferences } from "@/features/settings/preferences"
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase"
-import { api, registerTokenProvider, type AuthUserBundle } from "@/services/api"
+import { api, ApiError, registerTokenProvider, type AuthUserBundle } from "@/services/api"
 
 interface AuthState {
   accessToken: string | null
@@ -16,11 +17,13 @@ interface AuthState {
   clearSession: () => void
   hydrate: () => Promise<void>
   login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string, displayName: string) => Promise<void>
+  register: (email: string, password: string, displayName: string) => Promise<"signed-in" | "confirm-email">
   logout: () => Promise<void>
   refresh: () => Promise<string | null>
   deleteAccount: () => Promise<void>
 }
+
+let refreshFlight: { token: string; request: Promise<string | null> } | null = null
 
 export const useAuth = create<AuthState>()(
   persist(
@@ -57,24 +60,20 @@ export const useAuth = create<AuthState>()(
             }
           }
 
-          const token = get().accessToken
-          if (token) {
+          const previous = get().accessToken
+          if (previous) {
             try {
-              const me = await api.auth.me()
-              set({ user: me, hydrated: true, loading: false })
-              return
-            } catch {
-              const refreshed = await get().refresh()
-              if (refreshed) {
-                const me = await api.auth.me()
-                set({ user: me, hydrated: true, loading: false })
-                return
+              const user = await api.auth.me()
+              if (get().accessToken === previous || get().user?.id === user.id) set({ user })
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 401 && get().accessToken === previous) {
+                const refreshed = await get().refresh()
+                if (!refreshed && get().accessToken === previous) get().clearSession()
               }
-              get().clearSession()
             }
           }
         } catch {
-          // Backend unreachable or unauthenticated: stay cleanly in demo mode
+          // An unavailable identity provider must not invalidate a saved session.
         } finally {
           set({ hydrated: true, loading: false })
         }
@@ -121,17 +120,13 @@ export const useAuth = create<AuthState>()(
             })
             const me = await api.auth.me()
             set({ user: me, hydrated: true })
+            return "signed-in"
           }
-          return
+          return "confirm-email"
         }
         const res = await api.auth.register({ email, password, display_name: displayName })
-        set({
-          accessToken: res.access_token,
-          refreshToken: res.refresh_token,
-          user: res.user,
-          mode: "local",
-          hydrated: true,
-        })
+        get().setSession(res.access_token, res.refresh_token, res.user, "local")
+        return "signed-in"
       },
 
       logout: async () => {
@@ -145,23 +140,36 @@ export const useAuth = create<AuthState>()(
       },
 
       refresh: async () => {
-        const sb = getSupabaseClient()
-        if (sb && get().mode === "supabase") {
-          const { data } = await sb.auth.refreshSession()
-          if (data.session) {
+        const { refreshToken, mode } = get()
+        if (!refreshToken) return null
+        if (refreshFlight?.token === refreshToken) return refreshFlight.request
+        const request = (async () => {
+          const sb = getSupabaseClient()
+          if (sb && mode === "supabase") {
+            const { data, error } = await sb.auth.refreshSession()
+            if (get().refreshToken !== refreshToken) return null
+            if (error || !data.session) return null
             set({ accessToken: data.session.access_token, refreshToken: data.session.refresh_token })
             return data.session.access_token
           }
-          return null
-        }
-        const rt = get().refreshToken
-        if (!rt) return null
+          try {
+            const res = await api.auth.refresh(refreshToken)
+            if (get().refreshToken !== refreshToken) return null
+            get().setSession(res.access_token, res.refresh_token, res.user, "local")
+            return res.access_token
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 401 && get().refreshToken === refreshToken) {
+              get().clearSession()
+              return null
+            }
+            throw error
+          }
+        })()
+        refreshFlight = { token: refreshToken, request }
         try {
-          const res = await api.auth.refresh(rt)
-          set({ accessToken: res.access_token, refreshToken: res.refresh_token, user: res.user })
-          return res.access_token
-        } catch {
-          return null
+          return await request
+        } finally {
+          if (refreshFlight?.request === request) refreshFlight = null
         }
       },
 
@@ -184,7 +192,18 @@ export const useAuth = create<AuthState>()(
   ),
 )
 
+if (typeof window !== "undefined") {
+  const auth = useAuth.getState()
+  loadAccountPreferences(auth.accessToken ? auth.user : null)
+  useAuth.subscribe((state, previous) => {
+    if (state.user !== previous.user || Boolean(state.accessToken) !== Boolean(previous.accessToken)) {
+      loadAccountPreferences(state.accessToken ? state.user : null)
+    }
+  })
+}
+
 registerTokenProvider({
+  getSubject: () => useAuth.getState().user?.id ?? null,
   getAccessToken: () => useAuth.getState().accessToken,
   refreshAccessToken: () => useAuth.getState().refresh(),
 })

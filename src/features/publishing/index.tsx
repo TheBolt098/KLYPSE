@@ -4,7 +4,7 @@ import { editorHref } from "@/lib/studio-routes"
 import { CalendarDays, CalendarPlus, Camera, ChevronLeft, ChevronRight, Clapperboard, Clock3, Music2, Pencil, Play, Send, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/services/api";
 import { useAuth } from "@/stores/auth";
 import { useStudio } from "@/stores/studio";
@@ -51,6 +51,8 @@ export function Publishing() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const busy = useRef(false);
+  const [posting, setPosting] = useState(false);
   const [accountStates, setAccountStates] = useState<
     Record<string, { connected: boolean; status: string; credentials_configured: boolean; requirement_note?: string | null }>
   >({});
@@ -78,7 +80,7 @@ export function Publishing() {
   useEffect(() => {
     if (!accessToken || !creatorId) return;
     let active = true;
-    api.integrations
+    const refresh = () => api.integrations
       .accounts(creatorId)
       .then((res) => {
         if (!active) return;
@@ -86,9 +88,18 @@ export function Publishing() {
         for (const p of res.platforms) next[p.platform] = p;
         setAccountStates(next);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setAccountStates({}); });
+    void refresh();
+    window.addEventListener("focus", refresh);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void api.publishing.posts(creatorId).then(({ posts }) => {
+        if (active && useStudio.getState().activeCreatorId === creatorId) useStudio.setState({ posts });
+      }).catch(() => {});
+    }, 12000);
     return () => {
       active = false;
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
     };
   }, [accessToken, creatorId]);
 
@@ -97,17 +108,26 @@ export function Publishing() {
       setNotice("Sign in to connect social publishing accounts.");
       return;
     }
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
     try {
       const res = await api.integrations.connect(platform, creatorId);
-      window.open(res.auth_url, "_blank", "noopener,noreferrer");
+      if (tab) tab.location.replace(res.auth_url);
+      else window.location.assign(res.auth_url);
     } catch (err) {
+      tab?.close();
       setNotice(err instanceof Error ? err.message : `Cannot connect ${platform}.`);
     }
   }
 
   async function disconnectPlatform(platform: string) {
     if (!accessToken) return;
-    await api.integrations.disconnect(platform, creatorId).catch(() => {});
+    try {
+      await api.integrations.disconnect(platform, creatorId);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Disconnect failed.");
+      return;
+    }
     setAccountStates((cur) => ({
       ...cur,
       [platform]: { ...cur[platform], connected: false, status: "not_connected" },
@@ -116,24 +136,51 @@ export function Publishing() {
   }
 
   function show(next: Modal) {
+    setNotice("");
     setModal(next);
     setOpen(true);
   }
 
-  function save(post: Post) {
-    const store = useStudio.getState();
-    if (modal?.kind === "compose" && modal.post) store.updatePost(post.id, post);
-    else store.addPost(post);
-    const date = new Date(post.scheduledAt);
-    setMonth(firstOfMonth(date));
-    selectDay("");
-    setTab("queue");
-    setOpen(false);
-    setNotice(`Saved to the publishing queue for ${fullDate.format(date)} at ${timeLabel.format(date)}.`);
+  async function save(post: Post) {
+    if (busy.current) return;
+    busy.current = true;
+    setPosting(true);
+    try {
+      const store = useStudio.getState();
+      const editing = modal?.kind === "compose" && Boolean(modal.post);
+      if (accessToken) {
+        const body = { clip_id: post.clipId, platform: post.platform, title: post.title, description: post.description, scheduled_at: post.scheduledAt, audience: post.audience };
+        const saved = editing ? await api.publishing.updatePost(post.id, body) : await api.publishing.createPost(body);
+        if (useStudio.getState().activeCreatorId === creatorId) {
+          useStudio.setState((state) => ({ posts: [saved, ...state.posts.filter((p) => p.id !== saved.id)] }));
+        }
+      } else if (editing) store.updatePost(post.id, post);
+      else store.addPost(post);
+      const date = new Date(post.scheduledAt);
+      setMonth(firstOfMonth(date));
+      selectDay("");
+      setTab("queue");
+      setOpen(false);
+      setNotice(`Saved to the publishing queue for ${fullDate.format(date)} at ${timeLabel.format(date)}.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Scheduling failed.");
+    } finally {
+      busy.current = false;
+      setPosting(false);
+    }
   }
 
-  function remove(post: Post) {
-    useStudio.getState().removePost(post.id);
+  async function remove(post: Post) {
+    if (accessToken) {
+      try {
+        await api.publishing.deletePost(post.id);
+        useStudio.setState((state) => ({ posts: state.posts.filter((p) => p.id !== post.id) }));
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : "Could not remove post.");
+        setOpen(false);
+        return;
+      }
+    } else useStudio.getState().removePost(post.id);
     setOpen(false);
     setNotice("Removed from the publishing queue.");
   }
@@ -142,7 +189,8 @@ export function Publishing() {
     if (!accessToken) return;
     try {
       await api.publishing.publishNow(post.id);
-      setNotice(`Published "${post.title}" to ${post.platform}.`);
+      setNotice(`Queued "${post.title}" for delivery to ${post.platform}.`);
+      await useStudio.getState().syncFromBackend();
       setOpen(false);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Publishing failed.");
@@ -232,13 +280,15 @@ export function Publishing() {
       </div>
       <p className={common.notice} role="status">{notice || "Scheduling persists to your workspace. Social publishing requires connected OAuth accounts."}</p>
       <WorkflowDialog open={open} onClose={() => setOpen(false)} title={title} description={description}>
-        {modal?.kind === "compose" && <PostForm key={modal.key} clips={clips} day={selectedDay || today} post={modal.post} onSave={save} />}
+        {modal?.kind === "compose" && <PostForm busy={posting} connected={Boolean(accessToken)} workspaceId={creatorId} key={modal.key} clips={clips} day={selectedDay || today} post={modal.post} onSave={save} />}
+        {modal?.kind === "compose" && notice && <p role="status" className={common.notice}>{notice}</p>}
         {detail && <div className={common.form}>
           {status(detail.status)}
           {detail.description && <p className={styles.description}>{detail.description}</p>}
           {detail.status === "failed" && <p className={common.error}>{detail.errorMessage || "Publishing failed · Check account connection."}</p>}
           <div className={styles.actions}>
             {clipIds.has(detail.clipId) && <Link className={common.secondary} href={editorHref(detail.clipId)}>Open clip</Link>}
+            {detail.retryable && accessToken && <button type="button" className={common.secondary} onClick={() => void publishNow(detail)}>Retry delivery</button>}
             {detail.status === "scheduled" && <>
               {accessToken && <button className={common.primary} type="button" onClick={() => void publishNow(detail)}><Send size={14} /> Publish now</button>}
               <button className={common.secondary} type="button" onClick={() => show({ kind: "compose", post: detail, key: crypto.randomUUID() })}><Pencil size={14} /> Edit scheduled post</button>

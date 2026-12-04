@@ -33,7 +33,7 @@ export function Live() {
   const syncFromBackend = useStudio((state) => state.syncFromBackend);
   const accessToken = useAuth((state) => state.accessToken);
   const captureProjectId = `live-demo-${creatorId}`;
-  const queue = clips.filter((clip) => clip.projectId === captureProjectId && queuedIds.includes(clip.id));
+  const queue = clips.filter((clip) => (clip.projectId === captureProjectId && queuedIds.includes(clip.id)) || (Boolean(accessToken) && clip.category === "Live capture"));
   const [source, setSource] = useState("Demo footage");
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
@@ -46,37 +46,62 @@ export function Live() {
   const [bufferSize, setBufferSize] = useState(45);
   const [showTranscript, setShowTranscript] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const populated = Math.min(elapsed, bufferSize);
+  const [feed, setFeed] = useState<Awaited<ReturnType<typeof api.live.getSession>> | null>(null);
+  const populated = liveSessionId ? (feed?.buffer_filled_seconds ?? 0) : Math.min(elapsed, bufferSize);
   const barsFilled = Math.floor((populated / bufferSize) * waveform.length);
-  const visibleTranscript = transcript.filter((line) => line.at <= elapsed).slice(-3);
-  const visibleMoments = moments.filter((moment) => moment.at <= elapsed);
-  const canCapture = Number.isFinite(duration) && duration > 0;
+  const visibleTranscript = liveSessionId ? (feed?.transcript ?? []).slice(-3) : transcript.filter((line) => line.at <= elapsed).slice(-3);
+  const visibleMoments = liveSessionId ? (feed?.moments ?? []) : moments.filter((moment) => moment.at <= elapsed);
+  const canCapture = liveSessionId ? liveStatus === "active" && populated > 0 : Number.isFinite(duration) && duration > 0;
 
   useEffect(() => {
-    if (!running) return;
+    let active = true;
+    if (accessToken && creatorId) {
+      api.live.currentSession(creatorId).then(({ session }) => {
+        if (!active) return;
+        setLiveSessionId(session?.id ?? null);
+        setLiveStatus(session?.status ?? "standby");
+        setRunning(Boolean(session && ["active", "starting"].includes(session.status)));
+        setSource(session?.platform ?? "Demo footage");
+        setBufferSize(session?.buffer_seconds ?? 45);
+        setShowTranscript(session?.show_transcript ?? true);
+        setFeed(null);
+        setElapsed(0);
+      }).catch(() => { if (active) setError("Could not load the workspace stream."); });
+    }
+    return () => { active = false; };
+  }, [accessToken, creatorId]);
+
+  useEffect(() => {
+    if (!running || liveSessionId) return;
     const started = Date.now();
     const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 400);
     return () => window.clearInterval(timer);
-  }, [running]);
+  }, [running, liveSessionId]);
 
   useEffect(() => {
     if (!accessToken || !liveSessionId || !running) return;
+    let active = true;
     const poll = window.setInterval(() => {
       api.live
         .getSession(liveSessionId)
         .then((sess) => {
+          if (!active) return;
+          setFeed(sess);
+          setElapsed(Math.floor(sess.elapsed_seconds));
           setLiveStatus(sess.status);
+          setNotice(sess.status === "starting" ? "Connecting to the authorized stream…" : "");
           if (sess.error_message) setError(sess.error_message);
-          if (sess.status !== "active") setRunning(false);
+          if (!["active", "starting"].includes(sess.status)) setRunning(false);
         })
-        .catch(() => {});
-    }, 3000);
-    return () => window.clearInterval(poll);
+        .catch(() => { if (active) setError("Could not refresh the live session."); });
+    }, 2000);
+    return () => { active = false; window.clearInterval(poll); };
   }, [accessToken, liveSessionId, running]);
 
   function startDemo(label: string) {
     setSource(label);
     setLiveSessionId(null);
+    setFeed(null);
     setLiveStatus("demo");
     setRunning(true);
     setElapsed(0);
@@ -108,9 +133,10 @@ export function Live() {
           show_transcript: showTranscript,
         });
         setLiveSessionId(sess.id);
+        setFeed(sess);
         setLiveStatus(sess.status);
         setSource(sess.platform);
-        if (sess.status !== "active") {
+        if (!["active", "starting"].includes(sess.status)) {
           setRunning(false);
           setError(
             sess.error_message ||
@@ -120,7 +146,7 @@ export function Live() {
         }
         setRunning(true);
         setElapsed(0);
-        setNotice("Live stream rolling buffer active.");
+        setNotice("Connecting to the authorized stream…");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to start live session.");
       }
@@ -131,20 +157,21 @@ export function Live() {
   }
 
   async function stop() {
-    setRunning(false);
-    video.current?.pause();
     if (accessToken && liveSessionId) {
-      await api.live.stopSession(liveSessionId).catch(() => {});
+      try { await api.live.stopSession(liveSessionId); } catch { setError("Could not stop the stream. Try again."); return; }
       setLiveStatus("stopped");
     }
+    setRunning(false);
+    video.current?.pause();
   }
 
-  async function capture(moment?: (typeof moments)[number]) {
+  async function capture(moment?: { at: number; start: number; title: string; kind: string }) {
     if (accessToken && liveSessionId && liveStatus === "active") {
       try {
         const res = await api.live.capture(liveSessionId, {
           title: moment?.title ?? `Live capture ${clock(elapsed)}`,
-          duration_seconds: moment ? moment.at - moment.start : 12,
+          duration_seconds: moment ? Math.max(.1, moment.at - moment.start) : 12,
+          end_seconds: moment?.at,
         });
         await syncFromBackend();
         setNotice(`Captured live clip "${res.title}".`);
@@ -154,7 +181,7 @@ export function Live() {
       return;
     }
 
-    if (!canCapture) return;
+    if (liveSessionId || !canCapture) return;
     const store = useStudio.getState();
     const width = Math.min(duration, moment ? moment.at - moment.start : 8);
     const playhead = moment ? moment.at % duration || duration : video.current?.currentTime ?? 0;
@@ -208,7 +235,7 @@ export function Live() {
             ? "Live worker active"
             : liveStatus === "connection_required"
               ? "Connection required"
-              : "Frontend demo"}
+              : liveSessionId ? liveStatus : "Frontend demo"}
         </span>
       </header>
 
@@ -277,9 +304,9 @@ export function Live() {
             <span className={styles.states}>
               <span className={styles.feed} data-running={running}>
                 <i />
-                {running ? (liveSessionId ? "Live active" : "Demo running") : "Standby"}
+                {liveSessionId ? liveStatus : running ? "Demo running" : "Standby"}
               </span>
-              <span>{liveSessionId && running ? "Buffer recording" : "Recording off"}</span>
+              <span>{liveStatus === "active" ? "Buffer recording" : "Recording off"}</span>
             </span>
           </header>
           <div className={styles.screen}>
@@ -287,11 +314,11 @@ export function Live() {
               ref={video}
               muted
               loop
-              controls
+              controls={!liveSessionId}
               playsInline
               preload="metadata"
-              poster="/media/hero.webp"
-              src={liveSessionId && url ? url : "/media/sample.mp4"}
+              poster={liveSessionId ? feed?.preview ?? undefined : "/media/hero.webp"}
+              src={liveSessionId ? undefined : "/media/sample.mp4"}
               aria-label="Stream monitor"
               onLoadedMetadata={(event) => {
                 const seconds = event.currentTarget.duration;
@@ -317,7 +344,7 @@ export function Live() {
             <button
               type="button"
               className={common.primary}
-              disabled={!running || (!liveSessionId && !canCapture)}
+              disabled={!running || !canCapture}
               onClick={() => void capture()}
             >
               <Scissors size={15} /> Capture recent moment
@@ -421,14 +448,14 @@ export function Live() {
                 {queue.map((clip) => (
                   <li key={clip.id}>
                     <Link href={editorHref(clip.id)}>{clip.title}</Link>
-                    <button
+                    {clip.category !== "Live capture" && <button
                       type="button"
                       className={common.icon}
                       aria-label={`Remove ${clip.title} from queue`}
                       onClick={() => useStudio.getState().toggleExport(clip.id)}
                     >
                       <X size={14} />
-                    </button>
+                    </button>}
                   </li>
                 ))}
               </ul>
@@ -454,12 +481,12 @@ export function Live() {
             <select
               id="live-buffer"
               value={bufferSize}
-              onChange={(event) => {
+              onChange={async (event) => {
                 const next = Number(event.target.value);
-                setBufferSize(next);
-                if (accessToken && liveSessionId) {
-                  void api.live.updateSession(liveSessionId, { buffer_seconds: next }).catch(() => {});
-                }
+                try {
+                  if (liveSessionId) await api.live.updateSession(liveSessionId, { buffer_seconds: next });
+                  setBufferSize(next);
+                } catch { setError("Could not update buffer settings."); }
               }}
             >
               <option value={30}>30 seconds</option>
@@ -471,7 +498,13 @@ export function Live() {
             <input
               type="checkbox"
               checked={showTranscript}
-              onChange={(event) => setShowTranscript(event.target.checked)}
+              onChange={async (event) => {
+                const value = event.target.checked;
+                try {
+                  if (liveSessionId) await api.live.updateSession(liveSessionId, { show_transcript: value });
+                  setShowTranscript(value);
+                } catch { setError("Could not update transcript settings."); }
+              }}
             />{" "}
             Show live transcript
           </label>

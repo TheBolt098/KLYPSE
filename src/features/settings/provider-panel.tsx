@@ -53,20 +53,24 @@ export function ProviderPanel() {
       return;
     }
 
-    update({ provider: valid.data });
-    setKey("");
-    setVisible(false);
-    if (accessToken) {
-      await api.ai
-        .saveSettings({
+    setTesting(true);
+    try {
+      if (accessToken) {
+        await api.ai.saveSettings({
           provider: valid.data.provider,
           model: valid.data.model,
           base_url: valid.data.baseUrl,
-        })
-        .catch(() => {});
-      setMessage({ error: false, text: "Provider preferences saved to your workspace." });
-    } else {
-      setMessage({ error: false, text: "Provider preferences saved on this device." });
+          api_key: key || undefined,
+        });
+      }
+      update({ provider: valid.data });
+      setKey("");
+      setVisible(false);
+      setMessage({ error: false, text: accessToken ? "Provider settings saved to your account." : "Provider preferences saved on this device." });
+    } catch (err) {
+      setMessage({ error: true, text: err instanceof Error ? err.message : "Could not save provider settings." });
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -80,14 +84,14 @@ export function ProviderPanel() {
     >
       <ToolPanel
         title="AI providers"
-        description="Choose a model for moment detection and scoring (Ollama local default requires zero API cost)."
-        action={!accessToken ? <Demo>Backend required</Demo> : <span className={css.micro}>Local Ollama ready</span>}
+        description="Choose the model used to rank highlights and write clip titles."
+        action={!accessToken ? <Demo>Backend required</Demo> : <span className={css.micro}>Account connection</span>}
         footer={
           <>
             <button type="button" onClick={() => void handle("test")} disabled={testing} className={css.button}>
               <Cable size={16} /> {testing ? "Testing…" : "Test connection"}
             </button>
-            <button type="submit" className={css.primary}>
+            <button type="submit" disabled={testing} className={css.primary}>
               Save preferences <ArrowRight size={16} />
             </button>
           </>
@@ -175,7 +179,7 @@ export function ProviderPanel() {
               </button>
             </div>
             <small className={styles.hint}>
-              <ShieldCheck size={13} /> Volatile session field only — never persisted to browser storage.
+              <ShieldCheck size={13} /> {accessToken ? "Saving encrypts your key on the server." : "Sign in to store a provider key on the server."}
             </small>
           </div>
         </div>

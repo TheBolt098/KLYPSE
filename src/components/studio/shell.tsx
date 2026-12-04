@@ -54,6 +54,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
   const hydrateAuth = useAuth((state) => state.hydrate)
   const logout = useAuth((state) => state.logout)
 
+  const syncError = useStudio((state) => state.syncError)
   const preferences = useStudioPreferences()
   const active = creators.find((creator) => creator.id === studioId)
   const workspaceProjects = projects.filter(({ creatorId }) => creatorId === studioId)
@@ -97,8 +98,9 @@ export function StudioShell({ children }: { children: ReactNode }) {
     function connect() {
       if (closed || !accessToken || !studioId) return
       try {
-        ws = new WebSocket(getWsUrl(accessToken, studioId))
+        ws = new WebSocket(getWsUrl(studioId))
         ws.onopen = () => {
+          ws?.send(JSON.stringify({ access_token: accessToken }))
           attempt = 0
         }
         ws.onmessage = (msg) => {
@@ -280,7 +282,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
             </div>
           </header>
           <main className="sf-content" id="studio-content" tabIndex={-1}>
-            {children}
+            {syncError && <p role="alert">{syncError} <button type="button" onClick={() => { useStudio.setState({ syncError: null }); void syncFromBackend() }}>Retry sync</button></p>}{children}
           </main>
         </div>
         <SearchPanel panel={search} />

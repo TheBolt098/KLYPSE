@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
+import { createJSONStorage, persist } from "zustand/middleware"
 import { sampleClips, sampleCreators, samplePosts, sampleProjects } from "@/data/studio"
 import { api, resolveApiAssetUrl } from "@/services/api"
 import { useAuth } from "@/stores/auth"
@@ -19,6 +19,7 @@ interface StudioData {
   unreadNotifications: number
   backendSynced: boolean
   syncing: boolean
+  syncError: string | null
 }
 
 interface StudioActions {
@@ -74,6 +75,22 @@ function normalizeClip(raw: Clip): Clip {
   }
 }
 
+let restoringDemo = false
+let syncGeneration = 0
+
+function reportMutationFailure(error: unknown) {
+  useStudio.setState({ syncError: error instanceof Error ? error.message : "The change could not be saved." })
+  void useStudio.getState().syncFromBackend()
+}
+
+const demoStorage = createJSONStorage<Pick<StudioData, "projects" | "clips" | "creators" | "activeCreatorId" | "exportQueue" | "posts">>(() => ({
+  getItem: (name: string) => typeof window === "undefined" || useAuth.getState().accessToken ? null : window.localStorage.getItem(name),
+  setItem: (name: string, value: string) => {
+    if (typeof window !== "undefined" && !restoringDemo && !useAuth.getState().accessToken) window.localStorage.setItem(name, value)
+  },
+  removeItem: (name: string) => { if (typeof window !== "undefined") window.localStorage.removeItem(name) },
+}))
+
 export const useStudio = create<StudioData & StudioActions>()(
   persist(
     (set, get) => ({
@@ -88,6 +105,7 @@ export const useStudio = create<StudioData & StudioActions>()(
       unreadNotifications: 0,
       backendSynced: false,
       syncing: false,
+      syncError: null,
 
       addProject: (project) => set((state) => ({ projects: upsert(state.projects, normalizeProject(project)) })),
 
@@ -101,7 +119,7 @@ export const useStudio = create<StudioData & StudioActions>()(
               status: change.status,
               thumbnail_url: change.thumbnail,
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -111,7 +129,7 @@ export const useStudio = create<StudioData & StudioActions>()(
           ...omitClips(state, new Set(state.clips.filter((clip) => clip.projectId === id).map((clip) => clip.id))),
         }))
         if (useAuth.getState().accessToken) {
-          void api.projects.delete(id).catch(() => {})
+          void api.projects.delete(id).catch(reportMutationFailure)
         }
       },
 
@@ -135,14 +153,14 @@ export const useStudio = create<StudioData & StudioActions>()(
               end: change.end,
               selected: change.selected,
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
       removeClip: (id) => {
         set((state) => omitClips(state, new Set([id])))
         if (useAuth.getState().accessToken) {
-          void api.clips.delete(id).catch(() => {})
+          void api.clips.delete(id).catch(reportMutationFailure)
         }
       },
 
@@ -171,7 +189,7 @@ export const useStudio = create<StudioData & StudioActions>()(
               }))
               void get().syncFromBackend()
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -190,7 +208,7 @@ export const useStudio = create<StudioData & StudioActions>()(
               ai_preference: change.aiPreference,
               publishing_preference: change.publishingPreference,
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -211,7 +229,7 @@ export const useStudio = create<StudioData & StudioActions>()(
           void api.workspaces
             .delete(id)
             .then(() => get().syncFromBackend())
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -221,7 +239,7 @@ export const useStudio = create<StudioData & StudioActions>()(
           void api.users
             .updateProfile({ active_workspace_id: id })
             .then(() => get().syncFromBackend())
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -250,7 +268,7 @@ export const useStudio = create<StudioData & StudioActions>()(
                 posts: state.posts.map((p) => (p.id === post.id ? created : p)),
               }))
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -264,7 +282,7 @@ export const useStudio = create<StudioData & StudioActions>()(
               platform: change.platform,
               scheduled_at: change.scheduledAt,
             })
-            .catch(() => {})
+            .catch(reportMutationFailure)
         }
       },
 
@@ -278,10 +296,12 @@ export const useStudio = create<StudioData & StudioActions>()(
       syncFromBackend: async () => {
         const auth = useAuth.getState()
         if (!auth.accessToken) return
-        if (get().syncing) return
+        const generation = ++syncGeneration
+        const isCurrent = () => generation === syncGeneration && auth.user?.id === useAuth.getState().user?.id
         set({ syncing: true })
         try {
           const wsRes = await api.workspaces.list()
+          if (!isCurrent()) return
           const workspaces = wsRes.workspaces
           if (!workspaces.length) {
             set({ backendSynced: true, syncing: false })
@@ -302,6 +322,7 @@ export const useStudio = create<StudioData & StudioActions>()(
             api.notifications.list().catch(() => ({ unread_count: 0, notifications: [] })),
           ])
 
+          if (!isCurrent()) return
           set({
             creators: workspaces,
             activeCreatorId: activeId,
@@ -314,8 +335,8 @@ export const useStudio = create<StudioData & StudioActions>()(
             backendSynced: true,
             syncing: false,
           })
-        } catch {
-          set({ syncing: false })
+        } catch (error) {
+          if (isCurrent()) set({ syncing: false, syncError: error instanceof Error ? error.message : "Workspace sync failed." })
         }
       },
 
@@ -349,6 +370,8 @@ export const useStudio = create<StudioData & StudioActions>()(
       },
 
       applyWsEvent: (event) => {
+        if (event.workspace_id && event.workspace_id !== get().activeCreatorId) return
+        if (event.type === "workspace_changed") { void get().syncFromBackend(); return }
         const data = event.data || {}
         if (event.type === "analysis_progress" && data.project_id) {
           const pid = String(data.project_id)
@@ -397,6 +420,7 @@ export const useStudio = create<StudioData & StudioActions>()(
     }),
     {
       name: "spliceform-studio-v1",
+      storage: demoStorage,
       partialize: ({ projects, clips, creators, activeCreatorId, exportQueue, posts }) => ({
         projects,
         clips,
@@ -408,3 +432,20 @@ export const useStudio = create<StudioData & StudioActions>()(
     },
   ),
 )
+
+useAuth.subscribe((session, previous) => {
+  if (session.user?.id === previous.user?.id && Boolean(session.accessToken) === Boolean(previous.accessToken)) return
+  syncGeneration++
+  restoringDemo = true
+  try {
+    const initial = useStudio.getInitialState()
+    useStudio.setState(session.accessToken ? {
+      ...initial, creators: [], activeCreatorId: session.user?.active_workspace_id ?? "",
+      projects: [], clips: [], posts: [],
+    } : initial)
+    if (!session.accessToken) void useStudio.persist.rehydrate()
+  } finally {
+    restoringDemo = false
+  }
+  if (session.user && session.accessToken) void useStudio.getState().syncFromBackend()
+})

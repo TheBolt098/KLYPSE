@@ -7,6 +7,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useStudio } from "@/stores/studio";
+import { useAuth } from "@/stores/auth";
+import { WorkspaceTeam } from "./team";
 import type { Creator } from "@/types/studio";
 import { Choice, Field, ToolHeader } from "../settings/shared";
 import css from "../settings/tools.module.css";
@@ -67,6 +69,8 @@ export function Creators() {
   const creators = useStudio((state) => state.creators);
   const projects = useStudio((state) => state.projects);
   const activeId = useStudio((state) => state.activeCreatorId);
+  const signedIn = useAuth((state) => Boolean(state.user));
+  const activeRole = creators.find((workspace) => workspace.id === activeId)?.role;
   const add = useStudio((state) => state.addCreator);
   const update = useStudio((state) => state.updateCreator);
   const remove = useStudio((state) => state.removeCreator);
@@ -104,6 +108,7 @@ export function Creators() {
       {creators.map((item) => {
         const count = projects.filter(({ creatorId }) => creatorId === item.id).length;
         const active = activeId === item.id;
+        const canManage = !signedIn || item.role === "owner";
         return <article className={styles.card} data-active={active} key={item.id} style={{ "--avatar-color": item.color } as CSSProperties}>
           <div className={styles.art} aria-hidden="true"><div><i /><i /><i /></div></div>
           <div className={styles.body}>
@@ -111,21 +116,22 @@ export function Creators() {
             <div className={styles.metadata}><span><Languages size={15} />{item.language}</span><span><Film size={15} />{item.aspectRatio}</span><span><Clock3 size={15} />{item.clipDuration}s</span></div>
           </div>
           <footer className={styles.actions}>
-            {active ? <button className={css.button} onClick={(event) => show({ kind: "edit", item }, event.currentTarget)}><Settings2 size={15} /> Creator settings</button> :
+            {active ? canManage && <button className={css.button} onClick={(event) => show({ kind: "edit", item }, event.currentTarget)}><Settings2 size={15} /> Creator settings</button> :
               <button className={css.primary} onClick={() => { switchTo(item.id); setFeedback("Switched to " + item.name + "."); }}>Switch workspace <ArrowRight size={15} /></button>}
-            {!active && <button className={css.icon} aria-label={"Creator settings for " + item.name} onClick={(event) => show({ kind: "edit", item }, event.currentTarget)}><Settings2 size={16} /></button>}
-            {creators.length > 1 && <button className={css.icon} aria-label={"Delete " + item.name} onClick={(event) => show({ kind: "remove", item }, event.currentTarget)}><Trash2 size={15} /></button>}
+            {!active && canManage && <button className={css.icon} aria-label={"Creator settings for " + item.name} onClick={(event) => show({ kind: "edit", item }, event.currentTarget)}><Settings2 size={16} /></button>}
+            {canManage && (signedIn ? creators.filter((creator) => creator.role === "owner").length > 1 : creators.length > 1) && <button className={css.icon} aria-label={"Delete " + item.name} onClick={(event) => show({ kind: "remove", item }, event.currentTarget)}><Trash2 size={15} /></button>}
           </footer>
         </article>;
       })}
     </div>
+    {signedIn && activeRole && <WorkspaceTeam key={activeId} workspaceId={activeId} owner={activeRole === "owner"} />}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className={css.dialog} onCloseAutoFocus={(event) => {
         event.preventDefault(); (trigger.current?.isConnected ? trigger.current : newButton.current)?.focus();
       }}>
         <DialogTitle>{deleting ? "Delete creator" : editing ? "Creator settings" : "Create creator"}</DialogTitle>
         <DialogDescription className={css.muted}>{deleting
-          ? projects.some(({ creatorId }) => creatorId === deleting.id)
+          ? signedIn ? `Permanently delete ${deleting.name} and its shared projects for all members?` : projects.some(({ creatorId }) => creatorId === deleting.id)
             ? `Remove ${deleting.name}. Its projects will move to ${destination?.name ?? "another workspace"}.`
             : `Remove ${deleting.name} from this device.`
           : "Set defaults for clips you make in this workspace."}</DialogDescription>

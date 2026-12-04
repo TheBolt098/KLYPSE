@@ -1,6 +1,6 @@
 # KLYPSE
 
-KLYPSE is a browser-local studio for turning longer footage into short clips. Start with sample footage or a local file, explore suggested cuts, trim and caption a clip, then draft a release plan.
+KLYPSE is a video studio for turning longer footage into short clips. Start with sample footage or a local file, explore suggested cuts, trim and caption a clip, then draft a release plan.
 
 ## Run locally
 
@@ -13,15 +13,11 @@ npm run dev
 
 Open http://localhost:3000 and choose **Open studio**. The dashboard is at http://localhost:3000/dashboard.
 
-## Workflow
+## Connected studio
 
-- **New project** accepts a local video, a supported source URL, or the bundled sample. Browser-supported media plays directly. Local media is saved to IndexedDB.
-- **Clip library** organizes editable candidates across the active workspace. Analysis creates explicitly labeled sample cuts and transcripts.
-- **Editor** previews crop, aspect ratio, captions, audio, and timing. Queued clips can be downloaded as a JSON edit plan.
-- **Live studio** rehearses clip capture from sample footage. **Publishing** stores a local calendar and demo queue.
-- **Settings**, **Creators**, **Storage**, and **Analytics** manage workspace preferences, browser files, and local or clearly labeled example activity.
+Start the FastAPI service and background worker with `docker compose up --build -d` from the repository root. Sign in through the studio to create shared projects, upload media, analyze footage, edit clips and render MP4 exports. Configure authorized stream sources and creator accounts for live clipping and scheduled publishing. The guest workspace supports browser-local editing and sample workflows.
 
-Provider fields validate configuration locally. API keys stay in memory and are never saved to browser storage. AI processing, recording, social publishing, and rendering need separate integrations.
+Server credentials, provider eligibility, source catalog examples, tests and deployment instructions are in the [backend guide](backend/README.md).
 
 ## Verification
 

@@ -1,7 +1,8 @@
 "use client"
 
 import { ArrowRight, KeyRound, LogIn, MailCheck, UserPlus, X } from "lucide-react"
-import { useState, type FormEvent, type RefObject } from "react"
+import { useEffect, useState, type FormEvent, type RefObject } from "react"
+import { getSupabaseClient } from "@/lib/supabase"
 import { api } from "@/services/api"
 import { useAuth } from "@/stores/auth"
 import { useStudio } from "@/stores/studio"
@@ -21,6 +22,23 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
+  const [supabaseRecovery, setSupabaseRecovery] = useState(false)
+
+  useEffect(() => {
+    const sb = getSupabaseClient()
+    if (!sb) return
+    const { data } = sb.auth.onAuthStateChange((event, session) => {
+      if (event !== "PASSWORD_RECOVERY" || !session || !panel.current) return
+      if (document.querySelector('dialog[aria-label="Account authentication"][open]') && !panel.current.open) return
+      setSupabaseRecovery(true)
+      setMode("reset")
+      setPassword("")
+      setError("")
+      if (!panel.current.open) panel.current.showModal()
+    })
+    return () => data.subscription.unsubscribe()
+  }, [panel])
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setError("")
@@ -32,23 +50,45 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
         await syncFromBackend()
         panel.current?.close()
       } else if (mode === "register") {
-        await register(email.trim(), password, displayName.trim())
-        await syncFromBackend()
-        panel.current?.close()
+        const result = await register(email.trim(), password, displayName.trim())
+        setPassword("")
+        if (result === "confirm-email") {
+          setNotice("Check your email to confirm your account, then sign in.")
+          setMode("login")
+        } else {
+          await syncFromBackend()
+          panel.current?.close()
+        }
       } else if (mode === "forgot") {
-        const res = await api.auth.forgotPassword(email.trim())
-        setNotice(
-          res.dev_recovery_token
-            ? `${res.message} Dev token: ${res.dev_recovery_token}`
-            : res.message,
-        )
-        if (res.dev_recovery_token) {
-          setToken(res.dev_recovery_token)
+        const sb = getSupabaseClient()
+        setPassword("")
+        if (sb) {
+          const { error } = await sb.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo: new URL("/settings/", window.location.origin).href,
+          })
+          if (error) throw error
+          setNotice("Check your email for a password reset link.")
+        } else {
+          const result = await api.auth.forgotPassword(email.trim())
+          setNotice(result.message)
+          setToken("")
           setMode("reset")
         }
       } else if (mode === "reset") {
-        const res = await api.auth.resetPassword(token.trim(), password)
-        setNotice(res.message)
+        const sb = getSupabaseClient()
+        if (supabaseRecovery && sb) {
+          const { error } = await sb.auth.updateUser({ password })
+          if (error) throw error
+          await sb.auth.signOut()
+          useAuth.getState().clearSession()
+          setSupabaseRecovery(false)
+          setNotice("Password updated. Sign in with your new password.")
+        } else {
+          const result = await api.auth.resetPassword(token.trim(), password)
+          setNotice(result.message)
+        }
+        setToken("")
+        setPassword("")
         setMode("login")
       }
     } catch (err) {
@@ -63,6 +103,7 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
       ref={panel}
       aria-label="Account authentication"
       className="sf-panel"
+      onClose={() => { setPassword(""); setToken(""); setError(""); setNotice(""); setSupabaseRecovery(false); setMode("login") }}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return
         const bounds = event.currentTarget.getBoundingClientRect()
@@ -95,7 +136,7 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
       <p className="sf-panel-copy">
         Sign in to sync projects, media, edits, exports, and analytics across devices.
       </p>
-      <form onSubmit={onSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px" }} noValidate>
+      <form onSubmit={onSubmit} style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
         {mode === "register" && (
           <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
             Display name
@@ -122,7 +163,7 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
             />
           </label>
         )}
-        {mode === "reset" && (
+        {mode === "reset" && !supabaseRecovery && (
           <label style={{ display: "grid", gap: "6px", fontSize: "13px" }}>
             Recovery token
             <input
@@ -142,6 +183,8 @@ export function AuthDialog({ panel }: { panel: RefObject<HTMLDialogElement | nul
               className="pj-field"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={8}
+              maxLength={256}
               placeholder="Minimum 8 characters"
               required
             />

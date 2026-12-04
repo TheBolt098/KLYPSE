@@ -1,0 +1,7 @@
+**
+!backend/
+!backend/*.py
+!backend/requirements.txt
+!public/
+!public/media/
+!public/media/sample.mp4

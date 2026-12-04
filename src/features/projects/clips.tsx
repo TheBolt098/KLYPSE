@@ -5,6 +5,8 @@ import Link from "next/link"
 import { useRef, useState, type FormEvent } from "react"
 import { z } from "zod"
 import { useMediaUrl } from "@/hooks/use-media-url"
+import { api } from "@/services/api"
+import { useAuth } from "@/stores/auth"
 import { useStudio } from "@/stores/studio"
 import type { Clip, Project } from "@/types/studio"
 import { Empty, Heading, NewProject, Thumb, time } from "./ui"
@@ -18,6 +20,12 @@ const detailsSchema = z.object({
 }).refine(({ start, end }) => end > start, { message: "End time must be after the start time." })
 
 export function Clips({ projectId }: { projectId?: string }) {
+  const signedIn = useAuth((state) => Boolean(state.accessToken))
+  const exports = useStudio((state) => state.exports)
+  const sync = useStudio((state) => state.syncFromBackend)
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const [error, setError] = useState("")
   const projects = useStudio((state) => state.projects)
   const clips = useStudio((state) => state.clips)
   const active = useStudio((state) => state.activeCreatorId)
@@ -36,7 +44,8 @@ export function Clips({ projectId }: { projectId?: string }) {
   const project = projectId ? workspace.get(projectId) : undefined
   const available = clips.filter((clip) => workspace.has(clip.projectId) && (!projectId || clip.projectId === projectId))
   const categories = [...new Set(available.map((clip) => clip.category))].sort()
-  const queue = new Set(exportQueue)
+  const runningExports = exports.filter((job) => ["queued", "pending", "processing"].includes(job.status))
+  const queue = new Set(signedIn ? runningExports.map((job) => job.clip_id) : exportQueue)
   const selected = available.filter((clip) => clip.selected)
   const search = query.trim().toLowerCase()
   const visible = available.filter((clip) => {
@@ -46,6 +55,7 @@ export function Clips({ projectId }: { projectId?: string }) {
   }).sort((a,b) => sort === "time" ? a.start - b.start : sort === "title" ? a.title.localeCompare(b.title) : b.score - a.score)
 
   function open(clip: Clip, panel: Panel) {
+    setError("")
     setDialog({ clip, panel })
     modal.current?.showModal()
   }
@@ -54,13 +64,43 @@ export function Clips({ projectId }: { projectId?: string }) {
     dialogVideo.current?.pause()
     modal.current?.close()
   }
-  function queueSelected() {
-    selected.filter((clip) => !queue.has(clip.id)).forEach((clip) => toggleExport(clip.id))
+  async function mutate(action: () => Promise<void>, dismiss = false) {
+    if (pending.current) return
+    pending.current = true
+    setBusy(true)
+    setError("")
+    try {
+      await action()
+      if (dismiss) close()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the change.")
+    } finally {
+      if (signedIn) await sync()
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  async function saveClip(id: string, change: Partial<Clip>) {
+    if (signedIn) await api.clips.update(id, change)
+    else updateClip(id, change)
+  }
+  async function changeQueue(id: string) {
+    if (!signedIn) return toggleExport(id)
+    const active = runningExports.filter((job) => job.clip_id === id)
+    if (active.length) {
+      for (const job of active) await api.exports.cancel(job.id)
+    } else {
+      await api.exports.create({ clip_id: id })
+    }
+  }
+  async function queueSelected() {
+    for (const clip of selected) if (!queue.has(clip.id)) await changeQueue(clip.id)
     setQuery(""); setCategory("all"); setView("queued")
   }
 
   return <div className="pj-screen">
-    <Heading title="Clip discovery" description={project ? `Candidates for ${project.title}. Scores, hooks and transcripts use demo data.` : "Review your candidates. Scores, hooks and transcripts use demo data."} back={project ? {href:projectHref(project.id),label:project.title} : undefined} action={selected.length > 0 ? <button type="button" className="pj-btn pj-primary" onClick={queueSelected}><ListPlus size={16}/>Queue selected ({selected.length})</button> : undefined}/>
+    {error && !dialog && <p role="alert" className="pj-error">{error}</p>}
+    <Heading title="Clip discovery" description={signedIn ? (project ? `Review clips from ${project.title}.` : "Review your workspace clips and queue exports.") : project ? `Candidates for ${project.title}. Scores, hooks and transcripts use demo data.` : "Review your candidates. Scores, hooks and transcripts use demo data."} back={project ? {href:projectHref(project.id),label:project.title} : undefined} action={selected.length > 0 ? <button type="button" className="pj-btn pj-primary" disabled={busy} onClick={() => void mutate(queueSelected)}><ListPlus size={16}/>Queue selected ({selected.length})</button> : undefined}/>
     {projectId && <Link className="pj-btn pj-ghost pj-all" href="/clips">All workspace clips<ArrowUpRight size={15}/></Link>}
     {available.length ? <>
       <div className="pj-filter-tabs" aria-label="Clip views">{([["all","All clips",available.length],["selected","Selected",selected.length],["queued","Export queue",available.filter((clip) => queue.has(clip.id)).length]] as const).map(([key, title, number]) => <button type="button" aria-pressed={view === key} key={key} onClick={() => setView(key)}>{title}<span>{number}</span></button>)}</div>
@@ -70,29 +110,33 @@ export function Clips({ projectId }: { projectId?: string }) {
         <select className="pj-field" aria-label="Clip sort order" value={sort} onChange={(e) => setSort(e.target.value)}><option value="score">Highest score</option><option value="time">Timeline order</option><option value="title">Title A–Z</option></select>
         <small aria-live="polite">{visible.length} {visible.length === 1 ? "clip" : "clips"}</small>
       </div>
-      {view === "queued" && <p className="pj-queue-note">Queued clips are saved for review. Rendering requires a connected export service.</p>}
+      {view === "queued" && <p className="pj-queue-note">{signedIn ? "Queued clips are rendered by the workspace worker." : "Queued clips are saved for review. Rendering requires a connected export service."}</p>}
       {visible.length ? <div className="pj-clips">{visible.map((clip) =>
         <article key={clip.id} className="pj-panel pj-clip" data-selected={clip.selected}>
-          <Thumb src={clip.thumbnail} label={time(clip.end - clip.start)}><span className="pj-score"><Sparkles size={13}/>{clip.score} demo score</span><button type="button" className="pj-select" aria-pressed={clip.selected} aria-label={`Select ${clip.title}`} onClick={() => updateClip(clip.id, { selected: !clip.selected })}>{clip.selected ? <Check size={16}/> : "+"}</button></Thumb>
+          <Thumb src={clip.thumbnail} label={time(clip.end - clip.start)}><span className="pj-score"><Sparkles size={13}/>{clip.score} {signedIn ? "score" : "demo score"}</span><button type="button" className="pj-select" aria-pressed={clip.selected} aria-label={`Select ${clip.title}`} disabled={busy} onClick={() => void mutate(() => saveClip(clip.id, { selected: !clip.selected }))}>{clip.selected ? <Check size={16}/> : "+"}</button></Thumb>
           <div className="pj-clip-body"><div className="pj-meta"><span>{time(clip.start)}–{time(clip.end)}</span><span className="pj-badge">{clip.category}</span></div>
           <h2>{clip.title}</h2><p>{clip.hook}</p><p className="pj-transcript">{clip.transcript}</p>
           <div className="pj-actions">
             <button type="button" className="pj-btn" aria-label={`Preview clip ${clip.title}`} onClick={() => open(clip, "preview")}><Play size={14}/>Preview</button>
             <Link href={editorHref(clip.id)} className="pj-btn pj-ghost" aria-label={`Open editor for ${clip.title}`}><Scissors size={14}/>Editor</Link>
             <button type="button" className="pj-btn pj-ghost pj-icon" aria-label={`Edit details for ${clip.title}`} title="Edit details" onClick={() => open(clip, "edit")}><Pencil size={14}/></button>
-            <button type="button" className="pj-btn pj-ghost pj-icon" aria-pressed={queue.has(clip.id)} aria-label={`${queue.has(clip.id) ? "Remove from" : "Add to"} export queue: ${clip.title}`} title="Toggle export queue" onClick={() => toggleExport(clip.id)}>{queue.has(clip.id) ? <Check size={14}/> : <ListPlus size={14}/>}</button>
+            <button type="button" className="pj-btn pj-ghost pj-icon" aria-pressed={queue.has(clip.id)} aria-label={`${queue.has(clip.id) ? "Remove from" : "Add to"} export queue: ${clip.title}`} title="Toggle export queue" disabled={busy} onClick={() => void mutate(() => changeQueue(clip.id))}>{queue.has(clip.id) ? <Check size={14}/> : <ListPlus size={14}/>}</button>
             <button type="button" className="pj-btn pj-ghost pj-icon" aria-label={`Remove clip ${clip.title}`} title="Remove clip" onClick={() => open(clip, "remove")}><Trash2 size={14}/></button>
           </div></div>
         </article>
       )}</div> : <Empty title="No clips in this view" text="Change your search or return to all candidates." action={<button className="pj-btn" type="button" onClick={resetFilters}>Reset clip filters</button>}/>}
-    </> : <Empty title="No clips to review" text="Import footage and run a demo analysis to populate your workspace." action={project ? <Link className="pj-btn" href={projectHref(project.id)}>Open project</Link> : <NewProject/>}/>}
-    <dialog ref={modal} className="pj-dialog" aria-labelledby="pj-dialog-title" onClose={() => dialogVideo.current?.pause()} onCancel={() => dialogVideo.current?.pause()}>
+    </> : <Empty title="No clips to review" text={signedIn ? "Import and analyze your footage to discover clips." : "Import footage and run a demo analysis to populate your workspace."} action={project ? <Link className="pj-btn" href={projectHref(project.id)}>Open project</Link> : <NewProject/>}/>}
+    <dialog ref={modal} className="pj-dialog" aria-labelledby="pj-dialog-title" onClose={() => { dialogVideo.current?.pause(); setDialog(undefined) }} onCancel={() => dialogVideo.current?.pause()}>
       {dialog && <>
         <button className="pj-btn pj-icon pj-ghost pj-close" type="button" aria-label="Close" onClick={close}><X size={16}/></button>
+        {error && <p className="pj-error" role="alert">{error}</p>}
         <h2 id="pj-dialog-title">{dialog.panel === "preview" ? dialog.clip.title : dialog.panel === "edit" ? "Edit clip details" : "Remove this clip?"}</h2>
         {dialog.panel === "preview" && <ClipPreview key={dialog.clip.id} clip={dialog.clip} project={workspace.get(dialog.clip.projectId)} videoRef={dialogVideo} close={close}/>}
-        {dialog.panel === "edit" && <EditDetails key={dialog.clip.id} clip={dialog.clip} project={workspace.get(dialog.clip.projectId)} onSave={(change) => { updateClip(dialog.clip.id, change); close() }}/>}
-        {dialog.panel === "remove" && <div className="pj-stack"><p>“{dialog.clip.title}” will be removed from the workspace and local queues.</p><div className="pj-actions"><button type="button" className="pj-btn pj-danger" onClick={() => { removeClip(dialog.clip.id); close() }}>Remove clip</button><button type="button" className="pj-btn" onClick={close}>Cancel</button></div></div>}
+        {dialog.panel === "edit" && <EditDetails key={dialog.clip.id} clip={dialog.clip} project={workspace.get(dialog.clip.projectId)} onSave={(change) => void mutate(() => saveClip(dialog.clip.id, change), true)}/>}
+        {dialog.panel === "remove" && <div className="pj-stack"><p>“{dialog.clip.title}” will be removed from the workspace and local queues.</p><div className="pj-actions"><button type="button" className="pj-btn pj-danger" disabled={busy} onClick={() => void mutate(async () => {
+          if (signedIn) await api.clips.delete(dialog.clip.id)
+          else removeClip(dialog.clip.id)
+        }, true)}>Remove clip</button><button type="button" className="pj-btn" onClick={close}>Cancel</button></div></div>}
       </>}
     </dialog>
   </div>

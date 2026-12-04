@@ -23,9 +23,9 @@ const stages = [
 const details = [
   "Setting up the source timeline.",
   "Isolating mono audio track.",
-  "Transcribing speech with Faster-Whisper.",
-  "Detecting shot boundaries with PySceneDetect.",
-  "Ranking dialogue and visual moments via Ollama.",
+  "Generating timed speech segments.",
+  "Measuring visual changes between frames.",
+  "Ranking dialogue and visual moments.",
   "Scoring candidate highlight ranges.",
   "Generating clip thumbnails and previews.",
 ]
@@ -201,7 +201,7 @@ function ProjectAnalysis({ project }: { project: Project }) {
     </button>
   ) : undefined
 
-  const bars = peaks ?? waveform
+  const bars = peaks ?? (accessToken ? [] : waveform)
 
   return (
     <div className="pj-screen">
@@ -209,7 +209,7 @@ function ProjectAnalysis({ project }: { project: Project }) {
         title={project.title}
         description={
           accessToken
-            ? "AI analysis pipeline powered by Faster-Whisper, PySceneDetect, and Ollama."
+            ? "Transcribe your footage, detect scene changes, and rank highlight candidates."
             : "Analysis preview simulation. Candidate scores and transcripts use example data."
         }
         action={action}
@@ -315,9 +315,9 @@ function ProjectAnalysis({ project }: { project: Project }) {
                 candidates[0]?.transcript ||
                 (!accessToken && running && stage >= 2
                   ? examples[0].transcript
-                  : "Transcript appears once Faster-Whisper finishes processing.")}
+                  : "Timed speech appears when transcription completes.")}
             </p>
-            <small>{accessToken ? "Faster-Whisper local transcription" : "Illustrative timeline and sample text"}</small>
+            <small>{accessToken ? "Source transcription" : "Illustrative timeline and sample text"}</small>
           </div>
         </Section>
       </div>

@@ -63,6 +63,8 @@ function Caption({ settings, time, start, end }: { settings: EditorSettings; tim
 function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
   const updateClip = useStudio((state) => state.updateClip)
   const toggleQueue = useStudio((state) => state.toggleExport)
+  const refreshExports = useStudio((state) => state.refreshExports)
+  const [changingExport, setChangingExport] = useState(false)
   const startExportRender = useStudio((state) => state.startExportRender)
   const queued = useStudio((state) => state.exportQueue.includes(clip.id))
   const latestExport = useStudio((state) => state.exports.find((e) => e.clip_id === clip.id))
@@ -78,6 +80,9 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
   const [failedSource, setFailedSource] = useState<string>()
   const [notice, setNotice] = useState("")
   const [changed, setChanged] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const savePending = useRef(false)
+  const editRevision = useRef(0)
   const [draft, setDraft] = useState<Draft>(() => ({
     title: clip.title,
     hook: clip.hook,
@@ -96,10 +101,11 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
   useEffect(() => {
     if (!accessToken) return
     let active = true
+    const revision = editRevision.current
     api.editor
       .load(clip.id)
       .then((res) => {
-        if (!active || !res.active_version) return
+        if (!active || revision !== editRevision.current || !res.active_version) return
         const ev = res.active_version
         setDraft({
           title: res.clip.title,
@@ -123,7 +129,7 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
         })
         setChanged(false)
       })
-      .catch(() => {})
+      .catch(() => { if (active) setNotice("Unable to load the saved editor version.") })
     return () => {
       active = false
     }
@@ -141,12 +147,14 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
   }
 
   function update(changes: Partial<Draft>) {
+    editRevision.current++
     setDraft((current) => ({ ...current, ...changes }))
     setChanged(true)
     setNotice("")
   }
 
   function updateSettings(changes: Partial<EditorSettings>) {
+    editRevision.current++
     setDraft((current) => ({ ...current, settings: { ...current.settings, ...changes } }))
     setChanged(true)
     setNotice("")
@@ -167,57 +175,51 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
             `Smart reframe tracked subject (${res.reframing.faces_detected} face frame(s)) to ${Math.round(res.reframing.avg_center_x)}%, ${Math.round(res.reframing.avg_center_y)}%.`,
           )
         })
-        .catch(() => {})
+        .catch((error) => setNotice(error instanceof Error ? error.message : "Could not analyze the frame."))
     }
   }
 
-  async function saveToBackend(nextTitle: string, nextHook: string, nextStart: number, nextEnd: number) {
-    if (!accessToken) return
-    try {
-      await api.editor.save(clip.id, {
-        title: nextTitle,
-        hook: nextHook,
-        start_time: nextStart,
-        end_time: nextEnd,
-        aspect_ratio: settings.aspect,
-        crop_mode: settings.crop,
-        position_x: settings.positionX,
-        position_y: settings.positionY,
-        safe_zone: settings.safeZone,
-        volume: settings.volume,
-        muted: settings.muted,
-        caption_text: settings.caption,
-        caption_style: settings.captionStyle,
-      })
-      await api.captions.update(clip.id, {
-        enabled: settings.captionStyle.enabled,
-        preset: settings.captionStyle.preset,
-        style: settings.captionStyle,
-        text: settings.caption,
-      })
-      setNotice("Edits saved to your workspace.")
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not save edits to backend.")
-    }
-  }
-
-  function save() {
+  async function save() {
+    if (savePending.current) return false
     const title = draft.title.trim()
     if (!title) {
       setNotice("Add a title in the Frame inspector to save this clip.")
       return false
     }
     const hook = draft.hook.trim()
-    updateClip(clip.id, { title, hook, start, end, settings })
-    setDraft((current) => ({ ...current, title, start, end }))
-    setChanged(false)
-    if (accessToken) {
-      setNotice("Saving edits…")
-      void saveToBackend(title, hook, start, end)
-    } else {
-      setNotice("Edits saved in this browser.")
+    const edits = { title, hook, start, end, settings }
+    const revision = editRevision.current
+    savePending.current = true
+    setSaving(true)
+    try {
+      if (accessToken) {
+        await api.editor.save(clip.id, {
+          title, hook, start_time: start, end_time: end, aspect_ratio: settings.aspect,
+          crop_mode: settings.crop, position_x: settings.positionX, position_y: settings.positionY,
+          safe_zone: settings.safeZone, volume: settings.volume, muted: settings.muted,
+          caption_text: settings.caption, caption_style: settings.captionStyle,
+        })
+        useStudio.setState((state) => ({
+          clips: state.clips.map((item) => item.id === clip.id ? { ...item, ...edits } : item),
+        }))
+      } else {
+        updateClip(clip.id, edits)
+      }
+      if (revision !== editRevision.current) {
+        setNotice("Previous revision saved. Save your latest edits before exporting.")
+        return false
+      }
+      setDraft((current) => ({ ...current, title, start, end }))
+      setChanged(false)
+      setNotice(accessToken ? "Edits saved to your workspace." : "Edits saved in this browser.")
+      return true
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save these edits.")
+      return false
+    } finally {
+      savePending.current = false
+      setSaving(false)
     }
-    return true
   }
 
   async function playback() {
@@ -287,24 +289,30 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
                 <Download size={15} /> Download MP4
               </a>
             )}
-            <button type="button" className={styles.secondary} onClick={save}>
+            <button type="button" className={styles.secondary} disabled={saving} onClick={() => void save()}>
               <Save size={15} /> Save edits
             </button>
             <button
               type="button"
               className={styles.primary}
-              onClick={() => {
+              disabled={saving}
+              onClick={async () => {
                 if (queued) {
                   toggleQueue(clip.id)
                   setNotice("Removed from the export queue.")
-                } else if (save()) {
-                  toggleQueue(clip.id)
+                } else if (await save()) {
                   if (accessToken) {
                     setNotice("Queued and starting FFmpeg render…")
-                    void startExportRender(clip.id)
+                    try {
+                      await startExportRender(clip.id)
+                    } catch (error) {
+                      setNotice(error instanceof Error ? error.message : "Could not queue this render.")
+                      return
+                    }
                   } else {
                     setNotice("Added to the local export queue. Sign in to render MP4 video.")
                   }
+                  toggleQueue(clip.id)
                 }
               }}
             >
@@ -478,10 +486,30 @@ function Workspace({ clip, project }: { clip: Clip; project?: Project }) {
             {latestExport
               ? `Export ${latestExport.status}${latestExport.status === "processing" ? ` (${latestExport.progress}%)` : ""}`
               : accessToken
-                ? "Edits persist to PostgreSQL and apply to FFmpeg exports."
+                ? "Saved edits apply to rendered exports."
                 : "Settings affect the local preview."}
           </span>
-          <output role="status">{notice}</output>
+          {accessToken && latestExport && ["failed", "cancelled", "queued", "processing"].includes(latestExport.status) && (
+            <button className={styles.secondary} disabled={changingExport} type="button" onClick={async () => {
+              setChangingExport(true)
+              try {
+                if (latestExport.status === "failed" || latestExport.status === "cancelled") {
+                  await api.exports.retry(latestExport.id)
+                } else {
+                  await api.exports.cancel(latestExport.id)
+                }
+                await refreshExports()
+                setNotice("")
+              } catch (error) {
+                setNotice(error instanceof Error ? error.message : "Could not update the export.")
+              } finally {
+                setChangingExport(false)
+              }
+            }}>
+              {latestExport.status === "failed" || latestExport.status === "cancelled" ? "Retry export" : "Cancel export"}
+            </button>
+          )}
+          <output role="status">{notice || latestExport?.error_message}</output>
         </footer>
       </motion.div>
     </MotionConfig>

@@ -34,7 +34,14 @@ export function Storage() {
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [search, setSearch] = useState("");
   const [quota, setQuota] = useState<Quota>();
-  const [serverUsage, setServerUsage] = useState<number | null>(null);
+  const [serverQuota, setServerQuota] = useState<{
+    key: string; summary?: Awaited<ReturnType<typeof api.storage.summary>>; error?: string;
+  }>();
+  const [retry, setRetry] = useState(0);
+  const userId = useAuth((state) => state.user?.id);
+  const accountKey = accessToken ? `${userId}:${workspaceId}` : "";
+  const serverSummary = accountKey && serverQuota?.key === accountKey ? serverQuota.summary : undefined;
+  const quotaError = accountKey && serverQuota?.key === accountKey ? serverQuota.error : "";
   const [selected, setSelected] = useState<Project>();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
@@ -46,16 +53,15 @@ export function Storage() {
   useEffect(() => {
     let current = true;
     async function readQuota() {
-      if (accessToken && workspaceId) {
+      if (accessToken) {
         try {
           const summary = await api.storage.summary(workspaceId);
           if (!current) return;
-          setServerUsage(summary.used_bytes);
-          setQuota({ available: true, usage: summary.used_bytes, quota: summary.quota_bytes });
-          return;
-        } catch {
-          // fall back to browser quota check
+          setServerQuota({ key: accountKey, summary });
+        } catch (err) {
+          if (current) setServerQuota({ key: accountKey, error: err instanceof Error ? err.message : "Workspace storage unavailable." });
         }
+        return;
       }
       try {
         const estimate = await navigator.storage?.estimate();
@@ -72,9 +78,12 @@ export function Storage() {
     }
     void readQuota();
     return () => { current = false; };
-  }, [projects, accessToken, workspaceId]);
+  }, [projects, accessToken, workspaceId, accountKey, retry]);
 
-  const uploadBytes = serverUsage ?? projects.reduce((bytes, project) => project.source === "upload" ? bytes + project.size : bytes, 0);
+  const visibleQuota = accessToken
+    ? (serverSummary ? { available: true as const, usage: serverSummary.used_bytes, quota: serverSummary.quota_bytes } : undefined)
+    : quota;
+  const uploadBytes = accessToken ? serverSummary?.breakdown.uploads : projects.reduce((bytes, project) => project.source === "upload" ? bytes + project.size : bytes, 0);
   const counts = { upload: 0, url: 0, sample: 0 };
   for (const { source } of projects) counts[source]++;
   const searchTerm = search.trim().toLowerCase();
@@ -90,11 +99,17 @@ export function Storage() {
     setError("");
     try {
       if (selected.mediaId && !accessToken) await deleteMedia(selected.mediaId);
-      removeProject(selected.id);
+      if (accessToken) {
+        await api.projects.delete(selected.id);
+        await useStudio.getState().syncFromBackend();
+        setRetry((count) => count + 1);
+      } else {
+        removeProject(selected.id);
+      }
       setSelected(undefined);
       setStatus(`${selected.title} was removed.`);
-    } catch {
-      setError("The stored media could not be removed. Try again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The stored media could not be removed. Try again.");
     } finally {
       pendingRemoval.current = false;
       setRemoving(false);
@@ -108,17 +123,18 @@ export function Storage() {
     <div className={styles.summary}>
       <ToolPanel title="Studio uploads" description={accessToken ? "Files stored in workspace storage" : "Video files saved to IndexedDB"} action={<Database size={18} aria-hidden="true" />}>
         <div className={styles.metric}>
-          <strong>{formatMediaSize(uploadBytes)}</strong>
-          <span>{counts.upload} {counts.upload === 1 ? "media file" : "media files"} across your workspaces</span>
+          <strong>{uploadBytes === undefined ? "—" : formatMediaSize(uploadBytes)}</strong>
+          <span>{counts.upload} {counts.upload === 1 ? "media file" : "media files"} {accessToken ? "in this workspace" : "across your workspaces"}</span>
         </div>
       </ToolPanel>
       <ToolPanel title={accessToken ? "Workspace quota" : "Browser quota"} description={accessToken ? "Allocated workspace limit" : "Estimated usage for this site"} action={<HardDrive size={18} aria-hidden="true" />}>
-        {quota?.available ? <div className={styles.quota}>
-          <div><strong>{formatMediaSize(quota.usage)}</strong><span>of {formatMediaSize(quota.quota)}</span></div>
-          <Meter label="Site storage usage" value={100 * quota.usage / quota.quota} />
-        </div> : <p className={css.muted}>{quota ? "Browser estimate unavailable." : "Checking the storage quota…"}</p>}
+        {visibleQuota?.available ? <div className={styles.quota}>
+          <div><strong>{formatMediaSize(visibleQuota.usage)}</strong><span>of {formatMediaSize(visibleQuota.quota)}</span></div>
+          <Meter label="Site storage usage" value={100 * visibleQuota.usage / visibleQuota.quota} />
+        </div> : <p className={css.muted}>{quotaError || (visibleQuota ? "Browser estimate unavailable." : "Checking the storage quota…")}</p>}
       </ToolPanel>
     </div>
+    {quotaError && <button type="button" className={css.button} onClick={() => setRetry((value) => value + 1)}>Retry storage report</button>}
     <ToolPanel title="Project sources" description="Filter your sources or remove a project and its associated clips." action={
       <span className={css.micro}>{displayed.length} of {projects.length} shown</span>
     }>

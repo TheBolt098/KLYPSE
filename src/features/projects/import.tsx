@@ -22,6 +22,8 @@ type Source = {
   file?: File
   duration: number
   thumbnail: string
+  authorized?: boolean
+  accessNote?: string
 }
 
 const providers = [
@@ -78,6 +80,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
   const [saving, setSaving] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const pendingProject = useRef<{ workspace: string; token: string; file?: File; url?: string; type: Source["type"]; id: string } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
   const url = source?.video
@@ -123,12 +126,13 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
     setMediaError("")
     if (accessToken) {
       try {
-        const info = await api.imports.validate(link.href)
+        const info = await api.imports.validate(link.href, activeCreatorId)
         setSource({
           type: "url",
           title: info.title || `${link.name} video`,
           name: info.platform || link.name,
-          video: info.is_direct_media ? link.href : link.video,
+          authorized: info.is_accessible,
+          accessNote: info.access_note,
           sourceUrl: link.href,
           duration: 0,
           thumbnail: info.thumbnail_url || "",
@@ -162,7 +166,10 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
 
     if (accessToken) {
       try {
-        const created = await api.projects.create({
+        const pending = pendingProject.current
+        const resume = pending && pending.workspace === activeCreatorId && pending.token === accessToken &&
+          pending.type === source.type && pending.file === source.file && pending.url === source.sourceUrl
+        const created = resume ? await api.projects.update(pending.id, { title }) : await api.projects.create({
           workspace_id: activeCreatorId,
           title,
           source: source.type,
@@ -172,8 +179,11 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
           size_bytes: source.file?.size ?? 0,
           status: "draft",
         })
-        if (source.file) {
+        pendingProject.current = { workspace: activeCreatorId, token: accessToken, file: source.file, url: source.sourceUrl, type: source.type, id: created.id }
+        if (source.file && !created.mediaId) {
           await api.media.upload(created.id, source.file, setUploadProgress)
+        } else if (source.type === "url" && source.authorized && !created.mediaId) {
+          await api.imports.materialize(created.id)
         }
         if (status === "analyzing") {
           await api.projects.analyze(created.id)
@@ -267,7 +277,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
               <span className="pj-aperture" aria-hidden="true" />
               <Link2 size={26} />
               <h2>{source.name}</h2>
-              <p>Platform links are stored with your project. Playback and media extraction require an authorized upload or direct stream.</p>
+              <p>{source.accessNote || "Save this link as a project reference."}</p>
             </section>
           )}
           <section className="pj-panel pj-pad pj-stack">
@@ -321,14 +331,14 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
             )}
             <p>
               {accessToken
-                ? "Your footage uploads to your workspace storage for Faster-Whisper transcription, AI clip discovery, and FFmpeg rendering."
+                ? "Your footage uploads to your workspace storage for transcription, clip discovery, and rendering."
                 : "Demo analysis uses example ranges and transcripts. Your footage stays in this browser."}
             </p>
             <div className="pj-actions">
               <button
                 type="button"
                 className="pj-btn pj-primary"
-                disabled={saving || Boolean(source.file && !source.duration && !accessToken)}
+                disabled={saving || Boolean(source.file && !source.duration && !accessToken) || Boolean(accessToken && source.type === "url" && !source.authorized)}
                 onClick={() => void save("analyzing")}
               >
                 {accessToken ? "Start AI analysis" : "Start demo analysis"}
@@ -347,6 +357,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
                 className="pj-btn pj-ghost"
                 disabled={saving}
                 onClick={() => {
+                  pendingProject.current = null
                   setSource(undefined)
                   setError("")
                   setMediaError("")

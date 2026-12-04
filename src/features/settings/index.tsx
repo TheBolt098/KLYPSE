@@ -41,10 +41,11 @@ function Account() {
   });
 
   async function onSubmit(values: { name: string; email: string }) {
-    update(values);
     if (accessToken) {
       try {
-        await api.users.updateProfile({ display_name: values.name, email: values.email || undefined });
+        const user = await api.users.updateProfile({ display_name: values.name, email: values.email || undefined });
+        if (useAuth.getState().user?.id !== user.id) return;
+        useAuth.setState({ user });
         setStatus("Profile saved to your account.");
         return;
       } catch (err) {
@@ -52,6 +53,7 @@ function Account() {
         return;
       }
     }
+    update(values);
     setStatus("Account preferences saved.");
   }
 
@@ -65,7 +67,7 @@ function Account() {
               <button type="button" className={css.button} onClick={() => void logout()}><LogOut size={15} /> Sign out</button>
               <button type="button" className={css.button} onClick={() => {
                 if (window.confirm("Permanently delete your account and all workspace data?")) {
-                  void deleteAccount();
+                  void deleteAccount().catch((error) => setStatus(error instanceof Error ? error.message : "Account deletion failed."));
                 }
               }}><Trash2 size={15} /> Delete account</button>
               <button className={css.primary}>Save profile <ArrowRight size={16} /></button>
@@ -102,11 +104,26 @@ const themes: { id: StudioTheme; label: string; icon: typeof Moon }[] = [
   { id: "dark", label: "Dark", icon: Moon }, { id: "light", label: "Light", icon: Sun }, { id: "system", label: "System", icon: Laptop },
 ];
 
+let pendingPreferenceSave = Promise.resolve();
+
 function syncPreferenceUpdate(patch: Record<string, unknown>) {
-  useStudioPreferences.getState().update(patch);
-  if (useAuth.getState().accessToken) {
-    void api.users.updatePreferences(patch).catch(() => {});
+  const userId = useAuth.getState().user?.id;
+  if (!userId) {
+    useStudioPreferences.getState().update(patch);
+    return;
   }
+  pendingPreferenceSave = pendingPreferenceSave.then(async () => {
+    if (useAuth.getState().user?.id !== userId) return;
+    try {
+      const { preferences } = await api.users.updatePreferences(patch);
+      const user = useAuth.getState().user;
+      if (user?.id === userId) useAuth.setState({ user: { ...user, preferences } });
+    } catch (error) {
+      if (useAuth.getState().user?.id === userId) {
+        useStudioPreferences.setState({ syncError: error instanceof Error ? error.message : "Could not save preferences." });
+      }
+    }
+  });
 }
 
 function Appearance() {
@@ -191,7 +208,9 @@ const sections = [
 ];
 
 export function Settings() {
+  const syncError = useStudioPreferences((state) => state.syncError);
   return <div className={css.page}>
+    {syncError && <p role="alert">{syncError}</p>}
     <ToolHeader label="Studio preferences" title="Settings" description="Make KLYPSE work the way you do." />
     <Tabs.Root defaultValue="account" className={styles.layout}>
       <Tabs.List aria-label="Settings sections" className={styles.nav}>

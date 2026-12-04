@@ -102,21 +102,33 @@ export function Analytics() {
   const workspaceId = useStudio((state) => state.activeCreatorId);
   const accessToken = useAuth((state) => state.accessToken);
   const [range, setRange] = useState<keyof typeof activity>("7 days");
-  const [remote, setRemote] = useState<Awaited<ReturnType<typeof api.analytics.overview>> | null>(null);
+  const userId = useAuth((state) => state.user?.id);
+  const [retry, setRetry] = useState(0);
+  const [report, setReport] = useState<{
+    key: string; data?: Awaited<ReturnType<typeof api.analytics.overview>>; error?: string;
+  }>();
+  const requestKey = `${userId}:${workspaceId}:${range}`;
+  const current = accessToken && report?.key === requestKey ? report : undefined;
+  const remote = current?.data;
 
   useEffect(() => {
     if (!accessToken || !workspaceId) return;
     let active = true;
-    api.analytics
-      .overview(workspaceId, rangeMap[range])
-      .then((res) => {
-        if (active) setRemote(res);
-      })
-      .catch(() => {});
+    async function load() {
+      try {
+        const data = await api.analytics.overview(workspaceId, rangeMap[range]);
+        if (active) setReport({ key: requestKey, data });
+      } catch (err) {
+        if (active) setReport({ key: requestKey, error: err instanceof Error ? err.message : "Analytics unavailable." });
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 30000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
-  }, [accessToken, workspaceId, range]);
+  }, [accessToken, workspaceId, range, requestKey, retry]);
 
   const ready = projects.filter(({ status }) => status === "ready").length;
   const analyzing = projects.filter(({ status }) => status === "analyzing").length;
@@ -142,6 +154,12 @@ export function Analytics() {
           ) : undefined
         }
       />
+      {accessToken && !remote ? (
+        <div className={css.rows}>
+          <p role={current?.error ? "alert" : "status"}>{current?.error || "Loading workspace analytics…"}</p>
+          {current?.error && <button type="button" className={css.button} onClick={() => setRetry((n) => n + 1)}>Retry report</button>}
+        </div>
+      ) : <>
       <div className={styles.metrics}>
         {metrics.map(({ icon: Icon, label, value }) => (
           <article className={styles.metric} key={label}>
@@ -245,6 +263,7 @@ export function Analytics() {
           </ul>
         </ToolPanel>
       </div>
+      </>}
     </div>
   );
 }

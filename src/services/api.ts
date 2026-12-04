@@ -18,9 +18,9 @@ export function resolveApiAssetUrl(path?: string | null): string | undefined {
   return `${getApiBase()}${path.startsWith("/") ? "" : "/"}${path}`
 }
 
-export function getWsUrl(token: string, workspaceId: string): string {
+export function getWsUrl(workspaceId: string): string {
   const base = getApiBase().replace(/^http/, "ws")
-  return `${base}/api/v1/ws?token=${encodeURIComponent(token)}&workspace_id=${encodeURIComponent(workspaceId)}`
+  return `${base}/api/v1/ws?workspace_id=${encodeURIComponent(workspaceId)}`
 }
 
 export class ApiError extends Error {
@@ -33,11 +33,13 @@ export class ApiError extends Error {
 }
 
 type TokenProvider = {
+  getSubject: () => string | null
   getAccessToken: () => string | null
   refreshAccessToken: () => Promise<string | null>
 }
 
 let tokenProvider: TokenProvider = {
+  getSubject: () => null,
   getAccessToken: () => null,
   refreshAccessToken: async () => null,
 }
@@ -55,6 +57,7 @@ export async function apiFetch<T>(
   if (!headers.has("Content-Type") && !(rest.body instanceof FormData)) {
     headers.set("Content-Type", "application/json")
   }
+  const subject = tokenProvider.getSubject()
   const token = skipAuth ? null : tokenProvider.getAccessToken()
   if (token) {
     headers.set("Authorization", `Bearer ${token}`)
@@ -62,9 +65,10 @@ export async function apiFetch<T>(
 
   let response = await fetch(`${getApiBase()}/api/v1${path}`, { ...rest, headers })
 
-  if (response.status === 401 && !skipAuth && token) {
-    const refreshed = await tokenProvider.refreshAccessToken()
-    if (refreshed) {
+  if (response.status === 401 && !skipAuth && token && subject && subject === tokenProvider.getSubject()) {
+    const current = tokenProvider.getAccessToken()
+    const refreshed = token === current ? await tokenProvider.refreshAccessToken() : current
+    if (refreshed && subject === tokenProvider.getSubject()) {
       headers.set("Authorization", `Bearer ${refreshed}`)
       response = await fetch(`${getApiBase()}/api/v1${path}`, { ...rest, headers })
     }
@@ -74,15 +78,18 @@ export async function apiFetch<T>(
     let message = `Request failed (${response.status})`
     try {
       const data = await response.json()
-      message = data?.detail || data?.error?.message || message
+      const detail = data?.detail || data?.error?.message
+      if (typeof detail === "string") message = detail
+      else if (Array.isArray(detail)) message = detail.map((issue) => issue.msg).filter(Boolean).join(". ") || message
     } catch {
       // ignore json parse failure
     }
     throw new ApiError(message, response.status)
   }
 
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  const result = response.status === 204 ? undefined : await response.json()
+  if (token && subject !== tokenProvider.getSubject()) throw new ApiError("Your session changed.", 401)
+  return result as T
 }
 
 export function apiUploadWithProgress<T>(
@@ -91,6 +98,7 @@ export function apiUploadWithProgress<T>(
   onProgress?: (percent: number) => void,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
+    const subject = tokenProvider.getSubject()
     const xhr = new XMLHttpRequest()
     xhr.open("POST", `${getApiBase()}/api/v1${path}`)
     const token = tokenProvider.getAccessToken()
@@ -103,6 +111,7 @@ export function apiUploadWithProgress<T>(
       }
     }
     xhr.onload = () => {
+      if (subject !== tokenProvider.getSubject()) { reject(new ApiError("Your session changed.", 401)); return }
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           resolve(JSON.parse(xhr.responseText) as T)
@@ -162,7 +171,7 @@ export const api = {
   },
   users: {
     updateProfile: (body: { display_name?: string; email?: string; active_workspace_id?: string }) =>
-      apiFetch<Record<string, unknown>>("/users/me", { method: "PATCH", body: JSON.stringify(body) }),
+      apiFetch<AuthUserBundle>("/users/me", { method: "PATCH", body: JSON.stringify(body) }),
     updatePreferences: (body: Record<string, unknown>) =>
       apiFetch<{ preferences: Record<string, unknown> }>("/users/me/preferences", {
         method: "PUT",
@@ -224,7 +233,7 @@ export const api = {
     waveform: (mediaId: string) => apiFetch<{ media_id: string; peaks: number[] }>(`/media/${mediaId}/waveform`),
   },
   imports: {
-    validate: (url: string) =>
+    validate: (url: string, workspace_id: string) =>
       apiFetch<{
         url: string
         platform: string
@@ -235,7 +244,8 @@ export const api = {
         is_accessible: boolean
         access_status: string
         access_note: string
-      }>("/imports/validate", { method: "POST", body: JSON.stringify({ url }) }),
+      }>("/imports/validate", { method: "POST", body: JSON.stringify({ url, workspace_id }) }),
+    materialize: (projectId: string) => apiFetch<{ media_id: string }>(`/imports/${projectId}/materialize`, { method: "POST" }),
   },
   transcription: {
     get: (projectId: string) =>
@@ -256,7 +266,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(body),
       }),
-    saveSettings: (body: { provider: string; model: string; base_url: string }) =>
+    saveSettings: (body: { provider: string; model: string; base_url: string; api_key?: string }) =>
       apiFetch<{ saved: boolean }>("/ai/settings", { method: "PUT", body: JSON.stringify(body) }),
   },
   clips: {
@@ -311,6 +321,9 @@ export const api = {
     delete: (id: string) => apiFetch<{ deleted: boolean }>(`/exports/${id}`, { method: "DELETE" }),
   },
   live: {
+    currentSession: (workspaceId: string) => apiFetch<{ session: {
+      id: string; status: string; platform: string; buffer_seconds: number; show_transcript: boolean
+    } | null }>(`/live/sessions?workspace_id=${encodeURIComponent(workspaceId)}`),
     createSession: (body: { workspace_id: string; stream_url: string; buffer_seconds: number; show_transcript: boolean }) =>
       apiFetch<{
         id: string
@@ -318,6 +331,8 @@ export const api = {
         platform: string
         error_message?: string | null
         buffer_filled_seconds: number
+        elapsed_seconds: number
+        preview?: string | null
         transcript: { at: number; text: string }[]
         moments: { at: number; start: number; title: string; kind: string }[]
       }>("/live/sessions", { method: "POST", body: JSON.stringify(body) }),
@@ -327,13 +342,15 @@ export const api = {
         status: string
         error_message?: string | null
         buffer_filled_seconds: number
+        elapsed_seconds: number
+        preview?: string | null
         transcript: { at: number; text: string }[]
         moments: { at: number; start: number; title: string; kind: string }[]
       }>(`/live/sessions/${id}`),
     updateSession: (id: string, body: { buffer_seconds?: number; show_transcript?: boolean }) =>
       apiFetch<Record<string, unknown>>(`/live/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
     stopSession: (id: string) => apiFetch<Record<string, unknown>>(`/live/sessions/${id}/stop`, { method: "POST" }),
-    capture: (id: string, body: { title?: string; duration_seconds?: number }) =>
+    capture: (id: string, body: { title?: string; duration_seconds?: number; end_seconds?: number }) =>
       apiFetch<{ clip_id: string; title: string; duration: number }>(`/live/sessions/${id}/capture`, {
         method: "POST",
         body: JSON.stringify(body),
@@ -355,6 +372,8 @@ export const api = {
       apiFetch<{ auth_url: string }>(`/integrations/${platform}/connect?workspace_id=${workspaceId}`, {
         method: "POST",
       }),
+    tiktokCreator: (workspaceId: string) =>
+      apiFetch<{ name: string; audiences: string[] }>(`/integrations/tiktok/creator?workspace_id=${encodeURIComponent(workspaceId)}`),
     disconnect: (platform: string, workspaceId: string) =>
       apiFetch<{ disconnected: boolean }>(`/integrations/${platform}?workspace_id=${workspaceId}`, {
         method: "DELETE",
@@ -363,7 +382,7 @@ export const api = {
   publishing: {
     posts: (workspaceId: string) =>
       apiFetch<{ posts: Post[]; history: Record<string, unknown>[] }>(`/publishing/posts?workspace_id=${workspaceId}`),
-    createPost: (body: { clip_id: string; platform: string; title: string; description: string; scheduled_at: string }) =>
+    createPost: (body: { clip_id: string; platform: string; title: string; description: string; scheduled_at: string; audience?: string }) =>
       apiFetch<Post>("/publishing/posts", { method: "POST", body: JSON.stringify(body) }),
     updatePost: (id: string, body: Record<string, unknown>) =>
       apiFetch<Post>(`/publishing/posts/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
