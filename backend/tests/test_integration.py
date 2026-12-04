@@ -140,3 +140,16 @@ def test_unread_and_pipeline_counts_cover_unpaginated_records(api):
     stats = api.get("/api/v1/analytics/overview", params={"workspace_id":wid}, headers=user).json()
     assert stats["totals"]["total_projects"] == 0
     assert stats["pipeline"]["draft_sources"] == 1
+
+
+def test_readiness_requires_worker_on_same_volume(api):
+    import os
+
+    marker = core.data_dir() / "worker.heartbeat"
+    assert api.get("/health").status_code == 200
+    assert api.get("/ready").status_code == 503
+    marker.touch()
+    assert api.get("/ready").json() == {"status": "ready"}
+    stale = time.time() - 60
+    os.utime(marker, (stale, stale))
+    assert api.get("/ready").status_code == 503

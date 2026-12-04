@@ -68,6 +68,14 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/ready")
+def ready():
+    health()
+    if not core.worker_ready():
+        raise HTTPException(503, "Waiting for the background worker.")
+    return {"status": "ready"}
+
+
 def revision(user, wid):
     identity.require_access(user, wid)
     with core.db() as conn:

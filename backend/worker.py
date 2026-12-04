@@ -31,10 +31,16 @@ def run():
         threads = [threading.Thread(target=loop, args=(task, delay), name=task.__module__) for task, delay in tasks]
         for thread in threads:
             thread.start()
+        heartbeat = data_dir() / "worker.heartbeat"
         try:
-            stopped.wait()
+            while not stopped.is_set():
+                if not all(thread.is_alive() for thread in threads):
+                    raise RuntimeError("A background processing thread has exited")
+                heartbeat.touch(mode=0o600)
+                stopped.wait(5)
         finally:
             stopped.set()
+            heartbeat.unlink(missing_ok=True)
             for thread in threads:
                 thread.join()
             live.shutdown()

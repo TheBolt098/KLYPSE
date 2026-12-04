@@ -7,10 +7,12 @@ FastAPI serves the studio under `/api/v1`. A separate worker performs analysis, 
 From the repository root, use Docker Engine with Compose 2.24 or later.
 
 ```sh
-docker compose up --build -d
-curl --fail http://localhost:8000/health
+docker compose up --build -d --wait
+curl --fail http://localhost:8000/ready
 docker compose logs -f worker
 ```
+
+The API liveness check is `/health`. Use `/ready` for deployment checks. It returns HTTP 200 once the API can read the database and the worker on its data volume has a current heartbeat. A stopped or stale worker returns HTTP 503.
 
 In a second terminal, start the web client with Node.js 22 or later.
 
@@ -41,7 +43,15 @@ pip install pytest
 python -m pytest backend/tests
 ```
 
-The tests use temporary storage. Render tests invoke real FFmpeg and ffprobe. Provider transport tests use controlled responses. An end-to-end provider test needs an authorized account, an approved application and a permitted media source.
+The tests use temporary storage. The concurrent pipeline test starts separate API and worker processes and runs four workspaces through simultaneous upload, analysis and MP4 export. It checks the downloads with ffprobe and tests workspace isolation.
+
+To include real speech recognition, install `faster-whisper==1.2.1`, provision an English CTranslate2 Whisper model and use an FFmpeg build with the Flite speech synthesizer. The test generates its own spoken footage and checks for visible captions in a decoded frame.
+
+```sh
+KLYPSE_TEST_WHISPER_MODEL=/absolute/path/to/tiny.en python -m pytest backend/tests
+```
+
+Social provider tests use controlled responses. A live publishing test requires an authorized creator account and an approved application.
 
 ## Account, storage and hosting configuration
 

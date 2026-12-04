@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -102,6 +103,16 @@ def listing(kind, wid):
 def remove(kind, identifier):
     with db() as conn:
         conn.execute("DELETE FROM documents WHERE kind=? AND id=?", (kind, identifier))
+
+
+def worker_ready():
+    """The API and worker share this volume, including across separate containers."""
+    marker = data_dir() / "worker.heartbeat"
+    try:
+        age = time.time() - marker.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    return 0 <= age < 20
 
 
 def _cipher():
