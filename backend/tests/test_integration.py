@@ -1,12 +1,13 @@
 """Regression coverage against the assembled ASGI application, including startup."""
+import asyncio
 import time
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from backend import core
-from backend.main import app
+from backend.main import app, changes
 
 
 @pytest.fixture
@@ -119,6 +120,27 @@ def test_json_body_limit_precedes_validation(api):
     response = api.post("/api/v1/auth/login",content=iter([body[:1000],body[1000:]]),
                         headers={"Content-Type":"application/json"})
     assert response.status_code == 413
+
+
+def test_closed_socket_during_session_revocation(api):
+    events = iter([
+        {"type": "websocket.connect"},
+        {"type": "websocket.receive", "text": '{"access_token":"expired"}'},
+    ])
+    sent = []
+
+    async def receive():
+        return next(events)
+
+    async def send(message):
+        sent.append(message)
+        if message["type"] == "websocket.close":
+            raise OSError("Peer already closed")
+
+    ws = WebSocket({"type": "websocket", "headers": []}, receive, send)
+    asyncio.run(changes(ws, "workspace"))
+    assert sent[0]["type"] == "websocket.accept"
+    assert sent[-1]["code"] == 1008
 
 
 def test_unread_and_pipeline_counts_cover_unpaginated_records(api):

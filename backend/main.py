@@ -1,7 +1,7 @@
 """Run from the repository root with uvicorn backend.main:app."""
 import asyncio
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -109,4 +109,6 @@ async def changes(ws: WebSocket, workspace_id: str):
     except WebSocketDisconnect:
         return
     except (HTTPException, TimeoutError, ValueError, KeyError, TypeError):
-        await ws.close(code=1008)
+        # Signing out can revoke the session and disconnect the socket in either order.
+        with suppress(WebSocketDisconnect):
+            await ws.close(code=1008)

@@ -289,7 +289,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
                 className="pj-field"
                 value={source.title}
                 maxLength={100}
-                disabled={saving}
+                disabled={!browserReady || saving}
                 onChange={(e) => setSource({ ...source, title: e.target.value })}
               />
             </label>
@@ -338,7 +338,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
               <button
                 type="button"
                 className="pj-btn pj-primary"
-                disabled={saving || Boolean(source.file && !source.duration && !accessToken) || Boolean(accessToken && source.type === "url" && !source.authorized)}
+                disabled={!browserReady || saving || Boolean(source.file && !source.duration && !accessToken) || Boolean(accessToken && source.type === "url" && !source.authorized)}
                 onClick={() => void save("analyzing")}
               >
                 {accessToken ? "Start AI analysis" : "Start demo analysis"}
@@ -347,7 +347,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
               <button
                 type="button"
                 className="pj-btn"
-                disabled={saving || Boolean(source.file && !source.duration && !accessToken)}
+                disabled={!browserReady || saving || Boolean(source.file && !source.duration && !accessToken)}
                 onClick={() => void save("draft")}
               >
                 Save draft
@@ -355,7 +355,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
               <button
                 type="button"
                 className="pj-btn pj-ghost"
-                disabled={saving}
+                disabled={!browserReady || saving}
                 onClick={() => {
                   pendingProject.current = null
                   setSource(undefined)
@@ -423,6 +423,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
                 Video URL
                 <input
                   type="url"
+                  disabled={!browserReady}
                   className="pj-field"
                   placeholder="https://…"
                   aria-invalid={Boolean(errors.address)}
@@ -438,7 +439,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
                   {errors.address.message}
                 </p>
               )}
-              <button className="pj-btn" type="submit">
+              <button className="pj-btn" type="submit" disabled={!browserReady}>
                 Use link
                 <ArrowRight size={16} />
               </button>
@@ -455,6 +456,7 @@ export function ImportWorkspace({ initialSample = false }: { initialSample?: boo
             <button
               type="button"
               className="pj-btn pj-ghost"
+              disabled={!browserReady}
               onClick={() => {
                 setError("")
                 setMediaError("")
