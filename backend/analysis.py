@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
 
 import cv2
@@ -122,7 +123,12 @@ def transcribe_file(path: Path, wid: str, user: str, offset: float = 0):
                            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
             with ai.metered(user, wid, "transcription"):
                 if local:
-                    words, _ = local.transcribe(str(wav), vad_filter=True)
+                    # FFmpeg already produced mono 16 kHz signed 16-bit PCM.
+                    # Pass normalized samples directly to avoid decoding the WAV twice.
+                    with wave.open(str(wav), "rb") as pcm:
+                        samples = np.frombuffer(pcm.readframes(pcm.getnframes()), dtype="<i2").astype(np.float32)
+                    samples /= 32768.0
+                    words, _ = local.transcribe(samples, vad_filter=True)
                     raw = [{"start": w.start, "end": w.end, "text": w.text} for w in words]
                 else:
                     with wav.open("rb") as stream:
