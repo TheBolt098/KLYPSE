@@ -7,6 +7,7 @@ on:
       - 'backend/**'
       - 'compose.yaml'
       - 'compose.whisper.yaml'
+      - 'railway.json'
       - 'public/media/sample.mp4'
       - '.github/scripts/compose_smoke.py'
       - '.github/workflows/backend-compose.yml'
@@ -15,6 +16,7 @@ on:
       - 'backend/**'
       - 'compose.yaml'
       - 'compose.whisper.yaml'
+      - 'railway.json'
       - 'public/media/sample.mp4'
       - '.github/scripts/compose_smoke.py'
       - '.github/workflows/backend-compose.yml'
@@ -38,6 +40,20 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8000/ready
       - name: Render and verify a signed MP4 download
         run: docker compose exec -T api python - < .github/scripts/compose_smoke.py
+      - name: Verify the Railway launcher with a root-owned volume
+        run: |
+          docker run --detach --name klypse-host-test --user 0 \
+            --mount type=volume,destination=/data,volume-nocopy \
+            --publish 127.0.0.1:18188:18188 -e PORT=18188 \
+            -e RAILWAY_VOLUME_MOUNT_PATH=/data klypse-studio:local python -m backend.railway
+          trap 'docker logs klypse-host-test; docker rm --force --volumes klypse-host-test' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:18188/ready
+          docker exec --user 10001 klypse-host-test python -c \
+            'from pathlib import Path; assert next(line for line in Path("/proc/1/status").read_text().splitlines() if line.startswith("Uid:")).split()[1:] == ["10001"] * 4'
+          docker exec -i --user 10001 -e KLYPSE_TEST_URL=http://127.0.0.1:18188 \
+            klypse-host-test python - < .github/scripts/compose_smoke.py
+          docker stop --time 30 klypse-host-test
+          test "$(docker inspect --format '{{.State.ExitCode}}' klypse-host-test)" = 0
       - name: Run the backend suite with offline speech recognition
         env:
           KLYPSE_MODEL_DIR: ${{ runner.temp }}/tiny.en

@@ -117,3 +117,9 @@ An OAuth app in testing mode may limit accounts, scopes or visibility. The sched
 Host both Linux processes on one machine with a persistent disk. Terminate HTTPS at a reverse proxy, forward WebSocket upgrades and configure its body-size and timeout limits for your upload policy. Set `NEXT_PUBLIC_API_URL` when building the Next.js frontend and add its HTTPS origin to `KLYPSE_WEB_ORIGINS`. Static frontend hosting and the API/worker deployment have separate lifecycles. Compose binds port 8000 to loopback for a host-side proxy.
 
 Run one worker against each data directory. Back up SQLite consistently using its backup API, or stop both services before copying the complete volume. Include media, exports and the associated encryption key in restores.
+
+### Railway
+
+Deploy this repository as one Railway service with a persistent volume mounted at `/data`. Set the service variable `RAILWAY_RUN_UID=0` so the launcher can grant access to the mounted volume. It drops privileges to UID 10001 before starting either application process. The repository's `railway.json` selects the Dockerfile, listens on Railway's assigned `PORT`, and checks `/ready` before serving traffic. The worker stays active for renders and scheduled posts.
+
+Generate an HTTPS domain for the service. The launcher uses `RAILWAY_PUBLIC_DOMAIN` for OAuth callbacks and signed media URLs. It allows browser requests from the existing KLYPSE Site at `https://spliceform-studio.kirti-hooda547214.chatgpt.site`. Set `KLYPSE_WEB_ORIGINS` and `KLYPSE_PUBLIC_API_URL` explicitly when using custom domains. Build the Site frontend with `NEXT_PUBLIC_API_URL` set to the live API origin, including `https://`, after `GET /ready` returns 200. The service uses the speech provider configured in Settings unless its worker image and volume include a local Whisper model.
