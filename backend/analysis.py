@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import wave
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -26,6 +27,7 @@ router = APIRouter()
 INPUT_FLAGS = ["-protocol_whitelist", "file,pipe", "-format_whitelist",
                "mov,matroska,webm,avi,mpegts,mpeg,ogg,mp3,wav,flac,aac"]
 _lock = threading.BoundedSemaphore(2)
+_model_load_lock = threading.Lock()
 
 
 def init():
@@ -97,21 +99,28 @@ def media_info(path):
     return duration, any(s.get("codec_type") == "audio" for s in info.get("streams", []))
 
 
-def transcribe_file(path: Path, wid: str, user: str, offset: float = 0):
-    duration, audio = media_info(path)
+@lru_cache(maxsize=1)
+def _load_local_model(directory: Path):
+    if not directory.is_dir():
+        raise HTTPException(503, "Configure an installed Whisper model directory")
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        raise HTTPException(503, "Install faster-whisper for local speech recognition") from None
+    return WhisperModel(str(directory), device="cpu", compute_type="int8", local_files_only=True)
+
+
+def transcribe_file(path: Path, wid: str, user: str, offset: float = 0, *, source_info: tuple[float, bool] | None = None):
+    duration, audio = source_info if source_info is not None else media_info(path)
     if not audio:
         return []
     model_path = os.getenv("KLYPSE_WHISPER_MODEL")
     local = None
     remote = None
     if model_path:
-        try:
-            from faster_whisper import WhisperModel
-        except ImportError:
-            raise HTTPException(503, "Install faster-whisper for local speech recognition") from None
-        if not Path(model_path).is_dir():
-            raise HTTPException(503, "Configure an installed Whisper model directory")
-        local = WhisperModel(model_path, device="cpu", compute_type="int8", local_files_only=True)
+        # A live window and a queued clip may request the same model simultaneously.
+        with _model_load_lock:
+            local = _load_local_model(Path(model_path).resolve())
     else:
         remote = ai.connection(user, ai.Settings(provider="OpenAI", model="whisper-1"))
     segments = []
@@ -273,9 +282,10 @@ def process_one():
         wid, user, pid = job["workspace_id"], job["user_id"], job["project_id"]
         p = owned("project", pid, user, True)
         path = source_path(p)
-        duration, _ = media_info(path)
+        source_info = media_info(path)
+        duration, _ = source_info
         stage("Transcribing speech", 15)
-        speech = transcribe_file(path, wid, user)
+        speech = transcribe_file(path, wid, user, source_info=source_info)
         stage("Detecting scene changes", 55)
         ranked = candidates(duration, scene_activity(path, duration), speech)
         stage("Ranking highlights", 82)

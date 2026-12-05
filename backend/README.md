@@ -77,6 +77,8 @@ KLYPSE_MODEL_DIR=/absolute/path/to/model docker compose -f compose.yaml -f compo
 
 The override installs Faster Whisper in the worker image and mounts the model read-only. It runs with the Hugging Face client in offline mode. For native Python, install `faster-whisper==1.2.1` in the worker environment and set `KLYPSE_WHISPER_MODEL` to the model's absolute path.
 
+The worker loads the model on the first speech request and reuses its weights for clips and live streams. Restart the worker after replacing model files at the same path.
+
 Provider tests check a real endpoint. Saved credentials are encrypted using the server key. Chat can also use Gemini (`GEMINI_API_KEY`), Anthropic (`ANTHROPIC_API_KEY`), Grok (`XAI_API_KEY`), Groq (`GROQ_API_KEY`), OpenRouter (`OPENROUTER_API_KEY`), DeepSeek (`DEEPSEEK_API_KEY`) or Mistral (`MISTRAL_API_KEY`). Model access depends on the connected account. For operator-managed services configure `KLYPSE_OLLAMA_URL`, `KLYPSE_LM_STUDIO_URL` or `KLYPSE_CUSTOM_AI_URL` to the corresponding API base. Container services need a network address reachable from inside the container.
 
 `KLYPSE_CHAT_MODEL` sets the default OpenAI chat model. `KLYPSE_AI_REQUESTS_PER_HOUR` controls per-user allowance. Analysis combines speech timing, scene changes and optional model output to generate clip candidates. Smart framing follows sampled face positions and motion estimates. Its accuracy depends on the shot.

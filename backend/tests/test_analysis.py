@@ -1,5 +1,10 @@
 import json
 import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -44,14 +49,23 @@ def attach(tmp_path, wid, audio=False):
     return project["id"]
 
 
-def test_visual_analysis_queue_and_tracking(studio, tmp_path):
+def test_visual_analysis_queue_and_tracking(studio, tmp_path, monkeypatch):
     client, wid, _ = studio
     pid = attach(tmp_path, wid)
     endpoint = "/projects/" + pid + "/analyze"
     first = client.post(endpoint)
     assert first.status_code == 202, first.text
     assert client.post(endpoint).json()["job_id"] == first.json()["job_id"]
+    probes = []
+    probe = analysis.media_info
+
+    def count_probe(path):
+        probes.append(path)
+        return probe(path)
+
+    monkeypatch.setattr(analysis, "media_info", count_probe)
     assert analysis.process_one() and not analysis.process_one()
+    assert len(probes) == 1
     status = client.get(f"/projects/{pid}/status").json()
     assert status["project_status"] == "ready", status
     assert status["job"]["progress"] == 100
@@ -60,6 +74,41 @@ def test_visual_analysis_queue_and_tracking(studio, tmp_path):
     tracking = client.post(f"/reframing/{clip['id']}/analyze", json={"aspect_ratio":"9:16"})
     assert tracking.status_code == 200, tracking.text
     assert len(analysis.crop_points(clip)) > 1
+
+
+def test_parallel_live_and_project_transcriptions_share_model(studio, tmp_path, monkeypatch):
+    _, wid, user = studio
+    media = video(tmp_path, include_audio=True)
+    loads = []
+    start = threading.Barrier(2)
+
+    class Model:
+        def __init__(self, directory, **kwargs):
+            loads.append(directory)
+            time.sleep(0.05)
+
+        def transcribe(self, samples, **kwargs):
+            return [SimpleNamespace(start=0, end=.5, text="hello")], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setenv("KLYPSE_WHISPER_MODEL", str(tmp_path))
+
+    def recognize(offset):
+        start.wait(timeout=5)
+        return analysis.transcribe_file(media, wid, user, offset, source_info=(2, True))
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(recognize, (0, 10))
+        assert loads == [str(tmp_path)]
+        assert first[0]["start_time"] == 0 and second[0]["start_time"] == 10
+        replacement = tmp_path / "replacement"
+        replacement.mkdir()
+        monkeypatch.setenv("KLYPSE_WHISPER_MODEL", str(replacement))
+        assert analysis.transcribe_file(media, wid, user)[0]["text"] == "hello"
+        assert loads == [str(tmp_path), str(replacement)]
+    finally:
+        analysis._load_local_model.cache_clear()
 
 
 def test_speech_ranking_captions_and_secure_preferences(studio, tmp_path, monkeypatch):
