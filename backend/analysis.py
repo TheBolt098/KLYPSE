@@ -241,8 +241,10 @@ def enqueue(project_id: str, user: str = Depends(current_user)):
 
 @router.get("/projects/{project_id}/status")
 def status(project_id: str, user: str = Depends(current_user)):
-    p = owned("project", project_id, user)
     with core.db() as conn:
+        # The worker commits the job and project together. Read both from the same snapshot.
+        conn.execute("BEGIN")
+        p = owned("project", project_id, user)
         job = conn.execute("SELECT * FROM analysis_jobs WHERE project_id=? ORDER BY queued_at DESC LIMIT 1",
                            (project_id,)).fetchone()
     return {"project_id": project_id, "project_status": p["status"], "error_message": p.get("errorMessage"),

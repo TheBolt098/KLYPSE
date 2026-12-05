@@ -111,6 +111,28 @@ def test_parallel_live_and_project_transcriptions_share_model(studio, tmp_path, 
         analysis._load_local_model.cache_clear()
 
 
+def test_status_is_consistent_when_analysis_finishes_during_poll(studio, tmp_path, monkeypatch):
+    client, wid, _ = studio
+    pid = attach(tmp_path, wid)
+    status_url = f"/projects/{pid}/status"
+    assert client.post(f"/projects/{pid}/analyze").status_code == 202
+    owned = analysis.owned
+
+    def finish_after_project_read(kind, identifier, user, write=False):
+        project = owned(kind, identifier, user, write)
+        if not write:
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                assert worker.submit(analysis.process_one).result(timeout=20)
+        return project
+
+    with monkeypatch.context() as patch:
+        patch.setattr(analysis, "owned", finish_after_project_read)
+        during = client.get(status_url).raise_for_status().json()
+    assert (during["project_status"], during["job"]["status"]) == ("analyzing", "queued")
+    after = client.get(status_url).raise_for_status().json()
+    assert (after["project_status"], after["job"]["status"]) == ("ready", "completed")
+
+
 def test_speech_ranking_captions_and_secure_preferences(studio, tmp_path, monkeypatch):
     client, wid, user = studio
     pid = attach(tmp_path, wid, audio=True)
